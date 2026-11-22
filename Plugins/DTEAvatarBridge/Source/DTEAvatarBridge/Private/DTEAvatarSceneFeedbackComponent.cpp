@@ -16,10 +16,11 @@ namespace
     {
         // Capture uses 8-bit final color. Treat channels consistently as normalized
         // bytes; this metric is intentionally a lightweight observation, not HDR metering.
+        const FLinearColor LinearColor = FLinearColor::FromSRGBColor(Color);
         return DTEAvatarBridge::Math::Clamp01(
-            (0.2126f * static_cast<float>(Color.R)
-            + 0.7152f * static_cast<float>(Color.G)
-            + 0.0722f * static_cast<float>(Color.B)) / 255.0f);
+            0.2126f * LinearColor.R
+            + 0.7152f * LinearColor.G
+            + 0.0722f * LinearColor.B);
     }
 }
 
