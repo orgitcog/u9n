@@ -20,7 +20,7 @@ public:
     virtual void NativeInitializeAnimation() override;
     virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
-    /** Optional explicit source. If unset, the owning actor is queried once for this component type. */
+    /** Optional explicit source. If unset or invalid, the owning actor is queried each update until this component type is found. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DTE|Telemetry")
     TObjectPtr<UDTEAvatarTelemetryComponent> TelemetrySource = nullptr;
 
