@@ -1,288 +1,120 @@
 # Deep Tree Echo AGI Capability Evaluation
 
-**Date:** 2026-03-25
-**Scope:** Unified system across u9n (orgitcog/u9n), echoself (9cog/echoself), and angelclaw (rzonedevops/angelclaw)
-**Version:** Post-integration evaluation on branch `claude/integrate-echoself-angelclaw-H04RL`
+**Date:** 2026-12-19
+**Commit evaluated:** `e5483c7` (orgitcog/u9n `main`)
+**Supersedes:** the 2026-03-25 evaluation, which scored the system 3.4/5 mostly from documentation and naming. That score was not supported by the code and is withdrawn.
 
----
+## Method
 
-## Executive Summary
+This evaluation rests on evidence that can be checked, not on documentation:
 
-The Deep Tree Echo (DTE) system, now unified across three repositories into the u9n cognitive framework, represents a comprehensive approach to embodied artificial general intelligence. This evaluation assesses the system across 10 AGI-relevant dimensions, scoring each on capability maturity (0-5 scale) and identifying gaps.
+1. **Build and test.** The standalone C++ tree (root `CMakeLists.txt`: ReservoirEcho, OpenCogEcho, DeepTreeEcho unit and E2E tests) was built with GCC 13 and every test was run.
+2. **Code audit.** For each subsystem the audit asked whether the code does what its name says, and whether it is compiled into an Unreal module and called from the live loop. Claims are traced to `file:line` below.
+3. **Capability benchmark.** The production reservoir (`DTEReservoirCore` + `DTERidgeReadout`) was run on three standard reservoir-computing tasks, 5 seeds each, against a linear baseline. The source is `DeepTreeEcho/Testing/Benchmarks/ESNCapabilityBenchmark.cpp`.
 
-**Overall AGI Readiness Score: 3.4 / 5.0** — The system demonstrates strong architectural foundations with production-ready implementations in reservoir computing, embodied cognition, and multi-channel communication. Key gaps remain in autonomous learning, formal reasoning verification, and real-world grounding.
+**Not done:** no Unreal Engine build (no toolchain here, and CI was blocked by an account billing lock), and no end-to-end run of the agent in a game world.
 
----
+## Summary
 
-## 1. Cognitive Architecture Completeness
+Deep Tree Echo is a large cognitive-architecture codebase: about 270K lines under `DeepTreeEcho/`, 23K in `Source/`, 56K in `UnrealEcho/` and 39K in `OpenCogEcho/`. Some of its components are real and sound when tested in isolation:
 
-**Score: 4.0 / 5.0**
+- an echo state network that is competitive with published results on NARMA-10
+- an OpenCog-style AtomSpace with a pattern matcher and a rule engine
+- an HTTP bridge to an OpenAI-compatible language model
 
-### Strengths
-- **Dual-hemisphere model**: Deep Tree Echo (right/creative) + Marduk (left/analytical) with explicit coordination via `StrategicCognitionBridge` (u9n) and `ToroidalCognitiveAdapter` (echoself integration)
-- **12-step cognitive cycle** with 3 concurrent consciousness streams phased 120° apart, following OEIS A000081 nested shell structure
-- **5 cognitive modes**: Reactive, Deliberative, Reflective, Creative, Integrative — covering the full spectrum from stimulus-response to meta-cognition
-- **Toroidal processing**: Phase-locked oscillation between hemispheres with coherence tracking and insight generation at transition points
+**There is no evidence of general intelligence, and little evidence of an integrated working agent.**
 
-### Key Components
-| Component | Source | Location in u9n |
-|-----------|--------|-----------------|
-| `UDeepTreeEchoCore` | angelclaw | `Source/AngelClaw/AngelClawIntegration` |
-| `UStrategicCognitionBridge` | u9n native | `Source/DeepTreeEcho/StrategicCognitionBridge` |
-| `UToroidalCognitiveAdapter` | echoself | `Source/EchoSelf/ToroidalCognitiveAdapter` |
-| `CosmicOrderSystem` | u9n native | `Source/DeepTreeEcho/CosmicOrderSystem` |
+- **Most subsystems are not compiled.** Only 7 wrapper files pull `DeepTreeEcho/` sources into the Unreal module. Memory, Active Inference, Wisdom, Language, Echobeats streams and `UDeepTreeEchoReservoir` are not compiled into any module.
+- **The Unreal build likely fails to link.** `DeepTreeEchoCore.cpp`, which is compiled, calls `UDeepTreeEchoReservoir` methods (`Core/DeepTreeEchoCore.cpp:429-449`). Those are defined only in the uncompiled `Reservoir/DeepTreeEchoReservoir.cpp`. A real Unreal build should fail at link time; this was not confirmed with UBT.
+- **Nothing learns in the live loop.**
+  - `FAutonomyPipeline` (`Core/AutonomyPipeline.h`) runs a real 512-neuron reservoir.
+  - Its readout starts at zero (`CognitiveReadoutNode.h:59`), and nothing calls `TrainBatch` or `UpdateOnline`.
+  - So the readout output, and the emotion and feedback updates it drives, stay at zero.
+- **Language ability is borrowed.** All character text comes from an external LLM through `DTELanguageModelBridge`, so the agent's linguistic and reasoning ability is that model's, not Deep Tree Echo's.
+- **The tests mostly test mocks.**
+  - 1,158 tests pass.
+  - But 31 of the 43 `DeepTreeEcho/Testing/UnitTests` files include no production code: they define their own classes or include only a `*Mock.h`.
+  - The E2E pipeline tests use mock perception, memory, reasoning and action classes.
 
-### Gaps
-- No formal mathematical proof of cognitive cycle completeness
-- Hemisphere coordination relies on heuristic blending rather than principled resource allocation
-- Missing explicit attention bottleneck (cf. Global Workspace Theory)
+## Scoring rubric
 
----
+Each capability gets two scores: one for the **component** in isolation and one for its use **in the live system**, meaning compiled into an Unreal module and called from the running loop.
 
-## 2. Memory Systems
+| Score | Meaning |
+|---|---|
+| 0 | Absent |
+| 1 | Names, docs or log-only functions |
+| 2 | Scaffold: code runs but the core logic is simplified or placeholder |
+| 3 | Real implementation, but untested against production code |
+| 4 | Real, and tested against production code |
+| 5 | Real, tested, with measured task performance against a baseline |
 
-**Score: 3.5 / 5.0**
+## Capability scores
 
-### Strengths
-- **5 memory types**: Episodic, Semantic, Procedural, Declarative, Implicit — all implemented across the unified system
-- **Vector-based semantic memory** with cosine similarity retrieval (echoself's `EchoSpaceService`, bridged via `UEchoSpaceMemoryBridge`)
-- **Hypergraph knowledge representation**: AtomSpace-inspired encoding with salience scoring and adaptive attention thresholds (`UHypergraphBridgeAdapter`)
-- **Memory consolidation**: Automatic decay, merging of similar fragments, capacity management
-- **Diary-Insight-Blog loop**: Narrative memory system converting experiences → patterns → communicable knowledge
+| Capability | Component | Live system | Evidence |
+|---|---|---|---|
+| Temporal pattern learning (ESN) | **5** | 2 | Benchmark below. Live reservoir: `EchoReservoirNode.h:81-132`. Live readout never trained: `CognitiveReadoutNode.h:59`. `DTEReservoirCore` is used only by tests. |
+| Language | 3 | 3 | Real `FHttpModule` calls to `/chat/completions` (`Core/DTELanguageModelBridge.cpp:342-401`). The capability belongs to the external model. `Language/LanguageSystem.cpp` is not compiled. |
+| Symbolic reasoning (OpenCogEcho) | 4 | **0** | AtomSpace, pattern matcher (`src/pattern/matcher.cpp`) and URE (`src/ure/engine.cpp`) are real; 717 checks pass. PLN applies 3 of 7 declared rules, and `apply_rule` is a placeholder (`src/pln/inference.cpp:170-180, 320-331`). Nothing outside `OpenCogEcho/` uses it. |
+| Cognitive cycle / streams | 2 | 2 | The live `FAutonomyPipeline::Tick` does real math (`AutonomyPipeline.h:273-377`), but its Echobeat output goes unused (`:309`). `UpdateCognitiveLoop` is a step counter plus uncompiled calls. |
+| Memory | 3 | 2 | `HypergraphMemorySystem`: brute-force cosine retrieval and decay-based consolidation, but not compiled. Compiled `EchoSpaceMemoryBridge`: in-memory only, no persistence. |
+| Learning / adaptation | 3 | **1** | Ridge and RLS exist (`CognitiveReadoutNode.h:91-131`) but are never called. `NanEchoSelfTrainer` only writes JSONL samples (`NanEchoSelfTrainer.h:226-273`). |
+| Self-model / introspection | 2 | 2 | "Self-model accuracy" is a moving-average prediction error (`IntrospectionNode.h:282-292`). Self-modification scales one gain by 0.95 or 1.05, and only at autonomy level L3 (default target L2). |
+| Active inference | 2 | 0 | Bayesian posterior update is real (`ActiveInferenceEngine.cpp:270-299`). The KL term is left out of the VFE total (`:372`), and the "gradient" covers entropy only (`:441-480`). Not compiled. |
+| Emotion / affect | 2 | 1 | The live emotion update is driven by the zero readout (`AutonomyPipeline.h:321`). |
+| Perception / embodiment | 2 | 2 | Vision input is distance-based salience of perceived actors (`UnrealEcho/DeepTreeEchoAvatar/Private/DeepTreeEchoAIController.cpp:243-293`). Output is NavMesh movement plus gaze (`:305-359`). There is no camera, audio or ASR input, the ML-adapter observation is zeroed (`MLAdapterBridge.h:365-373`), and MetaHuman DNA is simulated (`PythonDNACalibWrapper.cpp:10-12`). |
+| Multi-channel communication | 1 | 1 | `UGatewayBridge` never opens a socket (`Source/AngelClaw/Gateway/GatewayBridge.cpp:66-69, 105`). |
+| Evaluation / measurement | 1 | — | Only throughput and latency benchmarks existed before this evaluation; there were no task evals and no recorded results. |
 
-### Key Components
-| Component | Source | Location in u9n |
-|-----------|--------|-----------------|
-| `UEchoSpaceMemoryBridge` | echoself | `Source/EchoSelf/EchoSpaceMemoryBridge` |
-| `UHypergraphBridgeAdapter` | echoself | `Source/EchoSelf/HypergraphBridgeAdapter` |
-| `UHypergraphMemorySystem` | angelclaw | Via `AngelClawIntegration` |
-| `UDiaryComponent` | u9n native | `Source/UnrealEcho/` |
+## Measured results
 
-### Gaps
-- No long-term persistent storage beyond runtime (echoself uses Supabase but the UE5 bridge is in-memory only)
-- Missing explicit episodic replay mechanism for offline consolidation
-- No causal reasoning over memory chains
+### Build and tests
 
----
+| Suite | Result |
+|---|---|
+| Standalone CMake build | 142/142 targets, 0 errors |
+| ctest | 1,158/1,158 passed (10 s) |
+| OpenCogEcho internal checks | 717/717 passed |
 
-## 3. Reservoir Computing & Temporal Processing
+### Reservoir capability benchmark
 
-**Score: 4.5 / 5.0**
+The benchmark runs `DTEReservoirCore` with a ridge readout, 5 seeds each, on 5,000 steps: 200 washout, train up to step 4,000, test on the last 1,000.
 
-### Strengths
-- **Full Echo State Network implementation**: 1,531 C++ files in angelclaw's ReservoirEcho library with Eigen 3.4.0 + Taskflow 3.8.0
-- **Hierarchical multi-layer ESN**: 3-layer default (sensory/128, integration/256, abstract/512) with configurable spectral radius, leak rate, and sparsity
-- **Cross-reservoir coupling**: Echo propagation across consciousness streams at triadic synchronization points
-- **Integration with u9n tensor systems**: Feeds into `NestedTensorPartitionSystem`, `PrimeIndexMatrices`, `SGramPatternSystem`
-- **Intrinsic plasticity**: Online adaptation for non-stationary environments
-- **Temporal pattern detection**: Classification of activation dynamics (Stable, Escalating, Decaying, etc.)
+**Tuned** hyperparameters were picked from a 27-point grid (spectral radius × leak rate × input scaling) using a validation slice inside the training data. **Defaults** are the repo's (spectral radius 0.9, leak rate 0.3, input scaling 1.0).
 
-### Key Components
-| Component | Source | Location in u9n |
-|-----------|--------|-----------------|
-| `UReservoirEchoBridge` | angelclaw | `Source/ReservoirEcho/ReservoirEchoBridge` |
-| `NestedTensorPartitionSystem` | u9n native | `Source/DeepTreeEcho/NestedTensorPartitionSystem` |
-| `PrimeIndexMatrices` | u9n native | `Source/DeepTreeEcho/PrimeIndexMatrices` |
-| `NestorDAG` | u9n native | `Source/DeepTreeEcho/NestorDAG` |
+| Task | N | ESN, tuned | ESN, repo defaults | Linear delay line (20 taps) |
+|---|---|---|---|---|
+| NARMA-10, NRMSE (lower is better) | 100 | 0.307 ± 0.016 | 0.504 ± 0.022 | 0.426 ± 0.015 |
+| NARMA-10, NRMSE (lower is better) | 400 | **0.147 ± 0.017** | 0.487 ± 0.019 | 0.426 ± 0.015 |
+| Mackey-Glass one-step, NRMSE | 100 / 400 | 0.001 / <0.001 | 0.004 / 0.001 | 0.001 / 0.001 |
+| Linear memory capacity | 100 / 400 | 33.0 ± 1.3 / 61.3 ± 1.5 (max 100 / 400) | — | — |
 
-### Gaps
-- No backpropagation through time — readout training is linear only
-- Missing attention mechanism over reservoir states
-- Would benefit from learned reservoir topology (current topology is fixed/random)
+**What the benchmark shows:**
 
----
+- **The reservoir is a sound ESN.** Tuned at N=400, its NARMA-10 error is 0.147, in line with published random-ESN results of roughly 0.1 to 0.2 at this size, and well ahead of the linear baseline.
+- **The repo's default hyperparameters are poor for this task.** At N=400 they do worse than the linear baseline (0.487 vs 0.426), and they are the settings the live pipeline uses.
+- **One-step Mackey-Glass is too easy to tell systems apart.** The linear baseline solves it too; a free-running multi-step prediction task would be a better test.
+- **Memory capacity is ordinary for a random tanh reservoir.** It reaches 15–33% of the theoretical maximum, with no structured or orthogonal reservoir design.
 
-## 4. Emotional Intelligence
+This is a well-understood 2002-era technique working correctly. It is a component, not evidence of general intelligence.
 
-**Score: 3.5 / 5.0**
+## AGI readiness
 
-### Strengths
-- **Valence-Arousal-Dominance model**: Continuous emotional state from angelclaw's `EmotionalSystem`, bridged via `FAngelClawEmotionState`
-- **Neurochemical simulation**: 8 subsystems in u9n — `EchoPulseResonanceChamber`, `CognitiveEndorphinJelly`, `HomeostasisRegulator`, `AbundanceMonitor`, `ScarcityDetector`, `ResourceTracker`, `DegradationRecoverySystem`, `NeuroChaosIntensityController`
-- **Emotion-to-expression mapping**: Avatar facial animation driven by emotional state (FACS-based)
-- **Stability-modulated dampening**: Emotional stimuli are filtered through stability factor, preventing emotional runaway
-- **Somatic markers**: Body-based emotional signals integrated into decision-making
-
-### Gaps
-- No appraisal theory implementation (emotions arise from stimuli, not from evaluated significance)
-- Missing social emotion modeling (empathy, shame, guilt require theory of mind)
-- Neurochemical system is simulated, not biologically grounded
-
----
-
-## 5. Self-Awareness & Introspection
-
-**Score: 3.0 / 5.0**
-
-### Strengths
-- **Recursive Mutual Awareness System**: 3 concurrent consciousness streams with inter-stream monitoring (angelclaw)
-- **Introspection API**: `PerformIntrospection()` generates structured self-reports of cognitive state
-- **Wisdom cultivation**: Logarithmic growth model — fast early gains, asymptotic over time
-- **EchoSelf cognitive architecture**: Recursive repository introspection with attention-guided filtering (echoself.md)
-- **Cycle metrics tracking**: Response quality, resonance engagement, memory utilization, pattern diversity with improvement trending
-
-### Key Components
-| Component | Source | Location in u9n |
-|-----------|--------|-----------------|
-| `UAngelClawIntegration::PerformIntrospection()` | angelclaw | `Source/AngelClaw/AngelClawIntegration` |
-| `UEchoSelfIntegration` (cycle metrics) | echoself | `Source/EchoSelf/EchoSelfIntegration` |
-| `URecursiveMutualAwarenessSystem` | angelclaw | Via `AngelClawIntegration` |
-
-### Gaps
-- Introspection is descriptive, not predictive (can report state but not predict future states)
-- No formal model of self vs. other distinction
-- Missing metacognitive control — the system can observe itself but has limited ability to modify its own processing
-
----
-
-## 6. Embodied Cognition (4E Framework)
-
-**Score: 4.0 / 5.0**
-
-### Strengths
-- **Complete 4E implementation**: All four dimensions active
-  - **Embodied**: Proprioceptive/interoceptive state, motor readiness, somatic markers, body schema via MetaHuman DNA
-  - **Embedded**: Environmental affordances, niche coupling strength
-  - **Enacted**: Sensorimotor contingencies, enactive engagement tracking
-  - **Extended**: External cognitive tools, cognitive load monitoring
-- **DNA-Body Schema Binding**: MetaHuman DNA calibration maps physical rig to cognitive body representation
-- **Avatar evolution**: Ontogenetic development stages for progressive capability growth
-- **Sensorimotor loop**: Tight coupling between perception and action through behavior tree integration
-
-### Gaps
-- Physical embodiment is simulated (3D avatar), not robotic — no real-world sensorimotor grounding
-- Missing proprioceptive prediction (forward model for body state)
-- Affordance detection is manually registered, not learned from experience
-
----
-
-## 7. Communication & Multi-Channel Interaction
-
-**Score: 4.0 / 5.0**
-
-### Strengths
-- **12+ communication platforms**: WhatsApp, Telegram, Discord, Slack, Signal, iMessage, Teams, Matrix, Google Chat, WebChat, IRC, Nostr — all via angelclaw's openclaw-gateway
-- **Session persistence**: Personality and memory maintained across channels per user
-- **JSON-RPC protocol**: Clean IPC between UE5 cognitive core and TypeScript gateway via `UGatewayBridge`
-- **Cognitive skill invocation**: Gateway can trigger specific cognitive abilities
-- **Sentiment extraction**: Emotional context derived from incoming messages
-
-### Key Components
-| Component | Source | Location in u9n |
-|-----------|--------|-----------------|
-| `UGatewayBridge` | angelclaw | `Source/AngelClaw/Gateway/GatewayBridge` |
-| `FOpenClawGatewayConfig` | angelclaw | `Source/AngelClaw/Gateway/OpenClawConfig` |
-| openclaw-gateway (TypeScript) | angelclaw | External service |
-
-### Gaps
-- No multimodal communication (text only — no image/audio/video understanding)
-- Missing pragmatic understanding (context-dependent meaning, implicature)
-- No dialogue management or conversation planning
-
----
-
-## 8. Learning & Adaptation
-
-**Score: 3.0 / 5.0**
-
-### Strengths
-- **NanEcho training pipeline**: GPT-2 based model with ESN augmentation, automatic 4-6 hour training cycles
-- **Resonance pattern adaptation**: Feedback-driven adjustment of cognitive pattern intensities
-- **Intrinsic plasticity**: ESN reservoirs adapt online to input statistics
-- **Improvement trending**: Quantitative tracking of cognitive performance over interaction cycles
-- **Wisdom cultivation**: Logarithmic long-term knowledge accumulation
-
-### Key Components
-| Component | Source | Location in u9n |
-|-----------|--------|-----------------|
-| `FNanEchoTrainingConfig` | echoself | `Source/ReservoirEcho/NanEchoConfig` |
-| `UEchoSelfIntegration` (adaptation) | echoself | `Source/EchoSelf/EchoSelfIntegration` |
-| NanEcho pipeline (Python) | echoself | External pipeline |
-
-### Gaps
-- No reinforcement learning from environment interaction
-- NanEcho is GPT-2 scale — limited capacity for complex reasoning
-- Missing transfer learning between cognitive domains
-- No curriculum learning or self-directed exploration
-
----
-
-## 9. Neural-Symbolic Integration
-
-**Score: 3.5 / 5.0**
-
-### Strengths
-- **OpenCog architecture references**: AtomSpace hypergraph, Unified Rule Engine (URE), Probabilistic Logic Networks (PLN), Economic Attention Networks (ECAN)
-- **Hypergraph knowledge representation**: `UHypergraphBridgeAdapter` with nodes, edges, salience, truth values
-- **Scheme encoding**: Guile Scheme-based symbolic layer from echoself's `echo/hypergraph/` system
-- **Neural ↔ symbolic bridge**: Reservoir activations feed into tensor systems; hypergraph nodes feed into cognitive prompts
-- **OEIS A000081 mathematical foundation**: Rooted tree enumeration structures the nested execution context
-
-### Gaps
-- OpenCog integration is planned but not fully implemented in the UE5 layer
-- No automated theorem proving or formal verification
-- PLN reasoning is referenced in documentation but not compiled into the C++ cognitive core
-- Missing grounding of symbols to perceptual experience (symbol grounding problem)
-
----
-
-## 10. AGI Readiness Assessment
-
-### Scoring Summary
-
-| Dimension | Score | Weight | Weighted |
-|-----------|-------|--------|----------|
-| 1. Cognitive Architecture | 4.0 | 1.5x | 6.0 |
-| 2. Memory Systems | 3.5 | 1.2x | 4.2 |
-| 3. Reservoir Computing | 4.5 | 1.0x | 4.5 |
-| 4. Emotional Intelligence | 3.5 | 0.8x | 2.8 |
-| 5. Self-Awareness | 3.0 | 1.3x | 3.9 |
-| 6. Embodied Cognition | 4.0 | 1.0x | 4.0 |
-| 7. Communication | 4.0 | 0.8x | 3.2 |
-| 8. Learning & Adaptation | 3.0 | 1.5x | 4.5 |
-| 9. Neural-Symbolic | 3.5 | 1.2x | 4.2 |
-| **Weighted Average** | | | **3.4 / 5.0** |
-
-### Comparison to AGI Benchmarks
-
-| Capability | DTE Status | AGI Requirement |
-|------------|-----------|-----------------|
-| Persistent memory | Partial (in-memory + pgvector) | Lifelong learning with consolidation |
-| Multi-modal perception | Avatar-based visual only | Vision, audio, touch, proprioception |
-| Causal reasoning | Hypergraph associations | Counterfactual & interventionist reasoning |
-| Planning & goal pursuit | Behavior trees + entelechy | Hierarchical task planning with backtracking |
-| Social cognition | Emotion detection | Theory of mind, pragmatic inference |
-| Transfer learning | Per-domain training | Cross-domain generalization |
-| Self-modification | Resonance adaptation | Architecture search, code self-modification |
-| Physical grounding | Simulated (UE5) | Real-world robotics or rich simulation |
-
-### Top 5 Strengths
-
-1. **Reservoir computing pipeline** — Production-ready ESN with hierarchical layers, cross-stream coupling, and deep integration with tensor analysis systems
-2. **Dual-hemisphere cognitive architecture** — Principled separation of creative (DTE) and analytical (Marduk) processing with toroidal coordination
-3. **4E embodied cognition** — Comprehensive implementation of all four dimensions with avatar integration
-4. **Multi-channel communication** — 12+ platforms with session persistence, ready for real-world deployment
-5. **Mathematical foundations** — OEIS A000081, prime index matrices, S-gram patterns provide rigorous structural backbone
-
-### Top 5 Gaps to Address
-
-1. **Autonomous learning** — No RL, no self-directed exploration, limited online adaptation beyond ESN intrinsic plasticity
-2. **Real-world grounding** — All embodiment is simulated; needs robotic integration or high-fidelity physics simulation
-3. **Metacognitive control** — System can observe itself but cannot meaningfully alter its own architecture at runtime
-4. **Formal reasoning** — OpenCog PLN/URE integration is documented but not fully compiled into the cognitive pipeline
-5. **Multimodal perception** — Text-only communication; no image understanding, speech recognition, or environmental sensing
-
----
-
-## Conclusion
-
-The Deep Tree Echo system, unified across u9n/echoself/angelclaw, demonstrates a sophisticated and architecturally coherent approach to embodied AGI. Its strengths in reservoir computing, dual-hemisphere cognition, and multi-channel communication represent genuine advances. The system is production-ready for deployment as an interactive AI agent with persistent personality.
-
-To progress toward fuller AGI capability, the highest-impact investments would be:
-1. Integrating reinforcement learning for autonomous skill acquisition
-2. Completing the OpenCog neural-symbolic pipeline in the C++ cognitive core
-3. Adding multimodal perception (vision, audio) to the gateway
-4. Implementing metacognitive control loops that can modify processing strategies
-5. Grounding the embodied cognition in richer physical simulation or robotics
-
-The unified architecture provides a solid foundation for these next steps, with clean module boundaries and well-defined integration points that minimize coupling between subsystems.
+No capability associated with general intelligence has been demonstrated:
+
+- open-ended problem solving
+- transfer across tasks
+- learning from experience in the running agent
+- grounded perception
+- autonomous goal pursuit with measured success
+
+The architecture's names (12-step cycle, 4E cognition, active inference, autognosis, wisdom) describe intended designs. In the current code, most of them are scaffolds or are not compiled into the running agent. The most capable part of the live system is the external language model it calls.
+
+## Highest-value next steps
+
+1. **Make the Unreal build compile and link,** and add a UBT build to CI. Either compile the subsystems `DeepTreeEchoCore` calls (reservoir, memory, cycle manager) or remove those calls.
+2. **Close the learning loop.** Give the live `CognitiveReadoutNode` a target signal and call `UpdateOnline` each tick, so the readout, emotion and feedback paths carry non-zero, learned values.
+3. **Point tests at production code.** Replace test-local mock classes with the real headers, as `CognitiveActionArbiterTests.cpp` already does.
+4. **Wire OpenCogEcho into a module.** Use it for at least one real decision in the loop; today it is standalone.
+5. **Add task-level evaluations of the agent,** not just its components: a fixed game scenario with a score, measured over repeated runs and compared with a scripted baseline. Re-run this rubric afterwards.
+6. **Re-tune the reservoir defaults** using the benchmark here (`DeepTreeEcho/Testing/Benchmarks/ESNCapabilityBenchmark.cpp`).
