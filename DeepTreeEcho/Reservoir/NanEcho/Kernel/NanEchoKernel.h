@@ -13,7 +13,7 @@
 //     L2 (meta-cognitive analysis)
 //   - Daemon lifecycle: Configure → Start → Tick → Stop
 //
-// Configuration mirrors Training/NanEchoConfig.h (FNanEchoTrainingConfig);
+// Configuration mirrors Source/ReservoirEcho/NanEchoConfig.h (FNanEchoTrainingConfig);
 // the UE USTRUCT can be converted field-for-field to FNanEchoKernelConfig
 // at the engine boundary.
 // ═══════════════════════════════════════════════════════════════════════════

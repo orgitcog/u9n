@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // NanEchoKernelTests — Unit tests for the NanEcho cognitive kernel daemon
 //
-// Covers: config defaults (mirroring Training/NanEchoConfig.h), adaptive
+// Covers: config defaults (mirroring Source/ReservoirEcho/NanEchoConfig.h), adaptive
 // attention formula, blended training-phase schedule, fidelity metrics and
 // quality gates, Autognosis L0/L1/L2 self-images, and daemon lifecycle.
 // Standalone C++17 — no Unreal Engine dependencies.

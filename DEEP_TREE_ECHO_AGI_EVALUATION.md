@@ -170,8 +170,8 @@ The Deep Tree Echo (DTE) system, now unified across three repositories into the 
 ### Key Components
 | Component | Source | Location in u9n |
 |-----------|--------|-----------------|
-| `UGatewayBridge` | angelclaw | `Gateway/GatewayBridge` |
-| `FOpenClawGatewayConfig` | angelclaw | `Gateway/OpenClawConfig` |
+| `UGatewayBridge` | angelclaw | `Source/AngelClaw/Gateway/GatewayBridge` |
+| `FOpenClawGatewayConfig` | angelclaw | `Source/AngelClaw/Gateway/OpenClawConfig` |
 | openclaw-gateway (TypeScript) | angelclaw | External service |
 
 ### Gaps
@@ -195,7 +195,7 @@ The Deep Tree Echo (DTE) system, now unified across three repositories into the 
 ### Key Components
 | Component | Source | Location in u9n |
 |-----------|--------|-----------------|
-| `FNanEchoTrainingConfig` | echoself | `Training/NanEchoConfig` |
+| `FNanEchoTrainingConfig` | echoself | `Source/ReservoirEcho/NanEchoConfig` |
 | `UEchoSelfIntegration` (adaptation) | echoself | `Source/EchoSelf/EchoSelfIntegration` |
 | NanEcho pipeline (Python) | echoself | External pipeline |
 

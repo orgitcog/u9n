@@ -52,7 +52,7 @@ flowchart TB
 
 ## Diagnosis: why EchoSelf autonomy is lost
 
-**Not loaded.** [UnrealEngineCog.uproject](UnrealEngineCog.uproject) and [UnrealEngineCog.Target.cs](Source/UnrealEngineCog.Target.cs) register `DeepTreeEcho`, `UnrealEcho`, `DeepTreeEchoAvatar` only. `EchoSelf` is absent. [UEchoSelfIntegration](Source/EchoSelf/EchoSelfIntegration.cpp) sets `PrimaryComponentTick.bCanEverTick = false`. Its types already use `DEEPTREEECHO_API` — they were written for the DeepTreeEcho module, not a sidecar.
+**Not loaded.** [UnrealEngineCog.uproject](UnrealEngineCog.uproject) and [UnrealEngineCog.Target.cs](Source/UnrealEngineCog.Target.cs) register `DeepTreeEcho`, `UnrealEcho`, `DeepTreeEchoAvatar` only. `EchoSelf` is absent. [UEchoSelfIntegration](DeepTreeEcho/Self/EchoSelf/EchoSelfIntegration.cpp) sets `PrimaryComponentTick.bCanEverTick = false`. Its types already use `DEEPTREEECHO_API` — they were written for the DeepTreeEcho module, not a sidecar.
 
 **Identity never enters the reservoir.** [FAutonomyPipeline::Tick](DeepTreeEcho/Core/AutonomyPipeline.h) never calls `FCoreSelfEngine::Update` or `GetIdentityContext()`. [CoreSelfEngine.h](DeepTreeEcho/Core/CoreSelfEngine.h) comments claim that wiring. `bSelfModificationEnabled` defaults to `false`, so L3+ enaction cannot fire. Ion shell dispatch handlers in `WireDispatchSlots()` are empty lambdas.
 
