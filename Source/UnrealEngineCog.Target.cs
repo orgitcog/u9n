@@ -17,6 +17,8 @@ public class UnrealEngineCogTarget : TargetRules
 				"DeepTreeEcho",
 				"UnrealEcho",
 				"DeepTreeEchoAvatar",
+				"ReservoirEcho",
+				"AngelClaw",
 			}
 		);
 	}

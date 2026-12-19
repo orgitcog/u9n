@@ -51,7 +51,7 @@ struct FReservoirLayerConfig
  * Reservoir State — current state snapshot of the ESN
  */
 USTRUCT(BlueprintType)
-struct FReservoirState
+struct FReservoirEchoLayerState
 {
     GENERATED_BODY()
 
@@ -95,7 +95,7 @@ struct FReservoirState
  */
 UCLASS(ClassGroup = (DeepTreeEcho), meta = (BlueprintSpawnableComponent),
        DisplayName = "Reservoir Echo Bridge")
-class DEEPTREEECHO_API UReservoirEchoBridge : public UActorComponent
+class RESERVOIRECHO_API UReservoirEchoBridge : public UActorComponent
 {
     GENERATED_BODY()
 
@@ -120,7 +120,7 @@ public:
 
     /** Process input through the reservoir hierarchy */
     UFUNCTION(BlueprintCallable, Category = "ReservoirEcho")
-    FReservoirState ProcessInput(const TArray<float>& InputData, int32 StreamID = 0);
+    FReservoirEchoLayerState ProcessInput(const TArray<float>& InputData, int32 StreamID = 0);
 
     /** Detect temporal patterns in recent reservoir dynamics */
     UFUNCTION(BlueprintCallable, Category = "ReservoirEcho")
@@ -128,7 +128,7 @@ public:
 
     /** Get current state of a specific reservoir layer */
     UFUNCTION(BlueprintPure, Category = "ReservoirEcho")
-    FReservoirState GetLayerState(int32 LayerIndex) const;
+    FReservoirEchoLayerState GetLayerState(int32 LayerIndex) const;
 
     /** Get number of reservoir layers */
     UFUNCTION(BlueprintPure, Category = "ReservoirEcho")
@@ -183,7 +183,7 @@ protected:
 
 private:
     /** Current state of each reservoir layer */
-    TArray<FReservoirState> LayerStates;
+    TArray<FReservoirEchoLayerState> LayerStates;
 
     /** History buffer for temporal pattern detection */
     TArray<TArray<float>> ActivationHistory;

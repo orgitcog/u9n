@@ -142,7 +142,7 @@ struct FConsciousnessStreamState
  */
 UCLASS(ClassGroup = (DeepTreeEcho), meta = (BlueprintSpawnableComponent),
        DisplayName = "AngelClaw Integration")
-class DEEPTREEECHO_API UAngelClawIntegration : public UActorComponent
+class ANGELCLAW_API UAngelClawIntegration : public UActorComponent
 {
     GENERATED_BODY()
 

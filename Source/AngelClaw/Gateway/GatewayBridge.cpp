@@ -88,8 +88,8 @@ void UGatewayBridge::Disconnect()
 // Messaging
 // =============================================================================
 
-bool UGatewayBridge::SendMessage(const FString& SessionID, EOpenClawChannel Channel,
-                                  const FString& Content)
+bool UGatewayBridge::SendChannelMessage(const FString& SessionID, EOpenClawChannel Channel,
+                                        const FString& Content)
 {
     if (!bConnected)
     {
@@ -102,8 +102,8 @@ bool UGatewayBridge::SendMessage(const FString& SessionID, EOpenClawChannel Chan
         FString::Printf(TEXT("{\"session\":\"%s\",\"content\":\"%s\"}"),
                          *SessionID, *Content));
 
-    UE_LOG(LogTemp, Verbose, TEXT("GatewayBridge: Sending to session %s: %s"),
-           *SessionID, *Content);
+    // No WebSocket transport yet: the JSON-RPC payload is only logged
+    UE_LOG(LogTemp, Verbose, TEXT("GatewayBridge: Sending %s"), *Payload);
 
     return true;
 }
@@ -121,6 +121,8 @@ bool UGatewayBridge::SendCognitiveResponse(const FString& SessionID, const FStri
         FString::Printf(TEXT("{\"session\":\"%s\",\"response\":\"%s\",\"valence\":%.3f}"),
                          *SessionID, *Response, EmotionalValence));
 
+    UE_LOG(LogTemp, Verbose, TEXT("GatewayBridge: Sending %s"), *Payload);
+
     return true;
 }
 
@@ -130,7 +132,7 @@ void UGatewayBridge::BroadcastToChannel(EOpenClawChannel Channel, const FString&
     {
         if (Pair.Value == Channel)
         {
-            SendMessage(Pair.Key, Channel, Content);
+            SendChannelMessage(Pair.Key, Channel, Content);
         }
     }
 }

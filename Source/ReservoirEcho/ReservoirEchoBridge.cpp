@@ -36,7 +36,7 @@ void UReservoirEchoBridge::InitializeReservoirs(const TArray<FReservoirLayerConf
 
     for (const FReservoirLayerConfig& Config : Layers)
     {
-        FReservoirState State;
+        FReservoirEchoLayerState State;
         State.Activations.SetNumZeroed(Config.NeuronCount);
         State.Readout.SetNumZeroed(Config.NeuronCount / 4); // Readout is compressed
         State.EchoStateMetric = 0.0f;
@@ -87,11 +87,11 @@ void UReservoirEchoBridge::InitializeDefaultHierarchy()
 // Processing
 // =============================================================================
 
-FReservoirState UReservoirEchoBridge::ProcessInput(const TArray<float>& InputData, int32 StreamID)
+FReservoirEchoLayerState UReservoirEchoBridge::ProcessInput(const TArray<float>& InputData, int32 StreamID)
 {
     if (!bInitialized || LayerStates.Num() == 0)
     {
-        return FReservoirState();
+        return FReservoirEchoLayerState();
     }
 
     // Process through hierarchy: input -> layer 0 -> layer 1 -> ... -> top layer
@@ -99,7 +99,7 @@ FReservoirState UReservoirEchoBridge::ProcessInput(const TArray<float>& InputDat
 
     for (int32 i = 0; i < LayerStates.Num(); ++i)
     {
-        FReservoirState& State = LayerStates[i];
+        FReservoirEchoLayerState& State = LayerStates[i];
         const FReservoirLayerConfig& Config = Layers[i];
 
         // Leaky integrator update: x(t) = (1-a)*x(t-1) + a*tanh(W*x(t-1) + W_in*u(t))
@@ -170,13 +170,13 @@ FString UReservoirEchoBridge::DetectTemporalPatterns()
     return Pattern;
 }
 
-FReservoirState UReservoirEchoBridge::GetLayerState(int32 LayerIndex) const
+FReservoirEchoLayerState UReservoirEchoBridge::GetLayerState(int32 LayerIndex) const
 {
     if (LayerIndex >= 0 && LayerIndex < LayerStates.Num())
     {
         return LayerStates[LayerIndex];
     }
-    return FReservoirState();
+    return FReservoirEchoLayerState();
 }
 
 // =============================================================================

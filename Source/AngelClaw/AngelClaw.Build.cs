@@ -14,21 +14,14 @@ public class AngelClaw : ModuleRules
         {
             "Core",
             "CoreUObject",
-            "Engine",
-            "DeepTreeEcho",
-            "Neurochemical",
-            "ReservoirEcho"
+            "Engine"
         });
 
-        PrivateDependencyModuleNames.AddRange(new string[]
-        {
-            "AIModule",
-            "GameplayTasks"
-        });
-
+        // Gateway/ holds the OpenClaw gateway bridge, compiled as part of this module
         PublicIncludePaths.AddRange(new string[]
         {
-            "AngelClaw"
+            ModuleDirectory,
+            System.IO.Path.Combine(ModuleDirectory, "Gateway")
         });
     }
 }

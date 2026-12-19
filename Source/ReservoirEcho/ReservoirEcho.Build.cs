@@ -18,13 +18,12 @@ public class ReservoirEcho : ModuleRules
         {
             "Core",
             "CoreUObject",
-            "Engine",
-            "DeepTreeEcho"
+            "Engine"
         });
 
         PublicIncludePaths.AddRange(new string[]
         {
-            "ReservoirEcho"
+            ModuleDirectory
         });
     }
 }
