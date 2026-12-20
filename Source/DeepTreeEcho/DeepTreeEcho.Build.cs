@@ -11,6 +11,8 @@ public class DeepTreeEcho : ModuleRules
 
 		string DeepTreeEchoRoot = Path.GetFullPath(Path.Combine(ModuleDirectory, "../../DeepTreeEcho"));
 		string ReservoirEchoRoot = Path.GetFullPath(Path.Combine(ModuleDirectory, "../../ReservoirEcho"));
+		// Virtual PCB device model used by the Ion device unit (ion-device-unit.h -> virtual-device.h)
+		string VirtualDeviceRoot = Path.GetFullPath(Path.Combine(ModuleDirectory, "../../ThirdParty/npu/npu/fhp"));
 
 		// Nest-1 root (forwarding headers + Core/Self/...) plus 9 nest-4 terms
 		PublicIncludePaths.AddRange(
@@ -27,6 +29,7 @@ public class DeepTreeEcho : ModuleRules
 				Path.Combine(DeepTreeEchoRoot, "Enaction"),
 				Path.Combine(DeepTreeEchoRoot, "Wisdom"),
 				Path.Combine(DeepTreeEchoRoot, "Testing"),
+				VirtualDeviceRoot,
 			}
 		);
 

@@ -363,17 +363,9 @@ public:
      */
     void ReceiveReward(float Reward)
     {
-        // Update somatic markers
-        Eigen::VectorXf RewardVec(6);
-        RewardVec << Reward, 0.0f, FMath::Abs(Reward), 0.0f, 0.0f, 0.0f;
-        Pipeline.GetSomaticEngine().UpdateEmotion(RewardVec);
-
-        // Online readout weight update
-        if (Pipeline.GetReadout().IsOnlineLearning())
-        {
-            // The readout learns from the reward signal
-            // This is the key feedback loop for RL training
-        }
+        // Somatic appraisal plus readout learning (emotion anticipation and,
+        // with exploration enabled, reward-modulated action learning)
+        Pipeline.ReceiveReward(Reward);
     }
 
     /**

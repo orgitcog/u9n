@@ -28,6 +28,22 @@ struct FCognitiveReadoutConfig
 
     /** RLS forgetting factor (1.0 = no forgetting) */
     float RLSForgettingFactor = 0.999f;
+
+    /** Initial diagonal of the RLS inverse correlation matrix P */
+    float RLSInitialP = 1000.0f;
+
+    /**
+     * Cap on P's largest diagonal entry. With forgetting < 1, directions the
+     * reservoir state never excites grow by 1/lambda every update; without a
+     * cap a long-running loop overflows.
+     */
+    float RLSMaxPDiagonal = 1.0e4f;
+
+    /** Learning rate of the reward-modulated (node perturbation) update */
+    float RewardLearningRate = 0.01f;
+
+    /** Rate of the exponential moving average used as the reward baseline */
+    float RewardBaselineRate = 0.05f;
 };
 
 /**
@@ -61,9 +77,10 @@ public:
         // Initialize RLS inverse correlation matrix
         if (Cfg.bOnlineLearning)
         {
-            P = Eigen::MatrixXf::Identity(Cfg.InputDim, Cfg.InputDim) * 1000.0f;
+            P = Eigen::MatrixXf::Identity(Cfg.InputDim, Cfg.InputDim) * Cfg.RLSInitialP;
         }
 
+        RewardBaseline = 0.0f;
         bInitialized = true;
     }
 
@@ -108,15 +125,33 @@ public:
      * Updates weights from a single observation.
      *
      * @param State - Current reservoir state
-     * @param Target - Desired output
-     * @param Error - Prediction error (Target - Predicted)
+     * @param Target - Desired output (OutputDim)
+     * @return Squared prediction error before the update
      */
-    void UpdateOnline(const Eigen::VectorXf& State, const Eigen::VectorXf& Target)
+    float UpdateOnline(const Eigen::VectorXf& State, const Eigen::VectorXf& Target)
+    {
+        check(Target.size() == Cfg.OutputDim);
+        return UpdateOnlineRows(State, Target, 0);
+    }
+
+    /**
+     * RLS step for a contiguous block of outputs [FirstRow, FirstRow + Target.size()).
+     * Other outputs keep their weights, as if their target equalled their prediction.
+     * P is shared by all outputs, so every call counts as one sample.
+     *
+     * @param State - Reservoir state the outputs were computed from
+     * @param Target - Desired values for the block
+     * @param FirstRow - Index of the first output in the block
+     * @return Squared prediction error of the block before the update
+     */
+    float UpdateOnlineRows(const Eigen::VectorXf& State, const Eigen::VectorXf& Target, int32 FirstRow)
     {
         check(bInitialized && Cfg.bOnlineLearning);
+        check(State.size() == Cfg.InputDim);
+        check(FirstRow >= 0 && FirstRow + Target.size() <= Cfg.OutputDim);
 
-        Eigen::VectorXf Predicted = Forward(State);
-        Eigen::VectorXf Error = Target - Predicted;
+        const int32 Rows = static_cast<int32>(Target.size());
+        Eigen::VectorXf Error = Target - W_out.middleRows(FirstRow, Rows) * State;
 
         // RLS update
         Eigen::VectorXf Px = P * State;
@@ -124,11 +159,61 @@ public:
         Eigen::VectorXf K = Px / Denom;
 
         // Update weights: W_out += Error * K^T
-        W_out += Error * K.transpose();
+        W_out.middleRows(FirstRow, Rows) += Error * K.transpose();
 
-        // Update inverse correlation matrix
+        // Update inverse correlation matrix, keeping it symmetric and bounded
         P = (P - K * Px.transpose()) / Cfg.RLSForgettingFactor;
+        P = 0.5f * (P + P.transpose()).eval();
+        const float MaxDiagonal = P.diagonal().maxCoeff();
+        if (MaxDiagonal > Cfg.RLSMaxPDiagonal)
+        {
+            P *= Cfg.RLSMaxPDiagonal / MaxDiagonal;
+        }
+
+        return Error.squaredNorm();
     }
+
+    /**
+     * Reward-modulated update (node perturbation / REINFORCE for a linear
+     * Gaussian policy): W_rows += lr * (Reward - baseline) * Perturbation * State^T.
+     * Perturbation is the exploration noise that was added to those outputs
+     * when the action was executed; without it the reward cannot be credited.
+     *
+     * @param State - Reservoir state the outputs were computed from
+     * @param Perturbation - Exploration noise added to outputs [FirstRow, FirstRow + size)
+     * @param Reward - Reward received for the resulting action
+     * @param FirstRow - Index of the first perturbed output
+     * @return Advantage (reward minus baseline) used for the update
+     */
+    float UpdateFromReward(const Eigen::VectorXf& State, const Eigen::VectorXf& Perturbation,
+                           float Reward, int32 FirstRow = 0)
+    {
+        check(bInitialized);
+        check(State.size() == Cfg.InputDim);
+        check(FirstRow >= 0 && FirstRow + Perturbation.size() <= Cfg.OutputDim);
+
+        const float Advantage = Reward - RewardBaseline;
+        RewardBaseline += Cfg.RewardBaselineRate * (Reward - RewardBaseline);
+
+        if (Perturbation.size() > 0 && Perturbation.squaredNorm() > 0.0f)
+        {
+            W_out.middleRows(FirstRow, Perturbation.size()) +=
+                Cfg.RewardLearningRate * Advantage * Perturbation * State.transpose();
+        }
+
+        return Advantage;
+    }
+
+    /** Replace the output weights (OutputDim x InputDim) */
+    void SetWeights(const Eigen::MatrixXf& Weights)
+    {
+        check(Weights.rows() == Cfg.OutputDim && Weights.cols() == Cfg.InputDim);
+        W_out = Weights;
+    }
+
+    const Eigen::MatrixXf& GetWeights() const { return W_out; }
+    const Eigen::MatrixXf& GetInverseCorrelation() const { return P; }
+    float GetRewardBaseline() const { return RewardBaseline; }
 
     /** Get action preferences (first 16 dims of output) */
     static TArray<float> ExtractActionPreferences(const Eigen::VectorXf& Output)
@@ -183,10 +268,13 @@ public:
     }
 
     bool IsInitialized() const { return bInitialized; }
+    bool IsOnlineLearning() const { return Cfg.bOnlineLearning; }
+    const FCognitiveReadoutConfig& GetConfig() const { return Cfg; }
 
 private:
     FCognitiveReadoutConfig Cfg;
     Eigen::MatrixXf W_out;  // Output weight matrix
     Eigen::MatrixXf P;      // RLS inverse correlation matrix
+    float RewardBaseline = 0.0f;  // EMA of reward, for the advantage
     bool bInitialized = false;
 };

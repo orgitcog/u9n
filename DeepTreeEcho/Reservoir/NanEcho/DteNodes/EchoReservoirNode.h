@@ -6,7 +6,7 @@
 // cogpy layer: L1 coglow
 // ═══════════════════════════════════════════════════════════════════════════
 #include "CoreMinimal.h"
-#include "DeepTreeEcho/Core/EigenToUEConverter.h"
+#include "Core/EigenToUEConverter.h"
 #include <Eigen/Dense>
 #include <Eigen/Sparse>
 #include <random>

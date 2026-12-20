@@ -186,7 +186,7 @@ void UEchobeatsGamingIntegration::ProcessCurrentTriad()
     UpdateTriadState(TriadIndex);
 
     // Integrate outputs from all streams in this triad
-    FTriadState& Triad = TriadStates[TriadIndex];
+    FEchobeatsTriadState& Triad = TriadStates[TriadIndex];
 
     // Combine stream outputs
     Triad.IntegratedOutput.Empty();
@@ -1153,7 +1153,7 @@ void UEchobeatsGamingIntegration::UpdateTriadState(int32 TriadIndex)
         return;
     }
 
-    FTriadState& Triad = TriadStates[TriadIndex];
+    FEchobeatsTriadState& Triad = TriadStates[TriadIndex];
 
     // Calculate synchronization quality
     float SyncQuality = GetStreamSynchronizationQuality();

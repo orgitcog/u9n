@@ -281,6 +281,10 @@ public:
     {
         Eigen::VectorXf ResState = CognitivePipeline.GetReservoirState();
         Imitator.AddDemonstration(ResState, HumanAction, Reward);
+
+        // Also train the live readout online, so the pipeline's own action
+        // output (not only the separate imitator) learns from the demonstration
+        CognitivePipeline.TrainReadout(HumanAction, 0);
     }
 
     /**

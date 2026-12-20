@@ -27,6 +27,7 @@ class UNiagaraComponent;
 class USoundBase;
 class UMaterialInstanceDynamic;
 class UWidgetComponent;
+class UDeepTreeEchoCore;
 
 /**
  * Input Processing Mode
@@ -313,6 +314,12 @@ public:
 
 protected:
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+    /** Owner's OnTakeAnyDamage handler: reports damage taken as a combat event */
+    UFUNCTION()
+    void HandleOwnerTakeAnyDamage(AActor* DamagedActor, float Damage, const class UDamageType* DamageType,
+                                  class AController* InstigatedBy, AActor* DamageCauser);
 
 public:
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
@@ -333,6 +340,10 @@ public:
     UPROPERTY(BlueprintReadWrite, Category = "Integration|Core")
     UEchobeatsGamingIntegration* EchobeatsIntegration;
 
+    /** Deep Tree Echo core that receives combat rewards (found on the owner if unset) */
+    UPROPERTY(BlueprintReadWrite, Category = "Integration|Core")
+    UDeepTreeEchoCore* DeepTreeEchoCore;
+
     // ========================================
     // CONFIGURATION
     // ========================================
@@ -340,6 +351,18 @@ public:
     /** Input processing mode */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Integration|Config")
     EInputProcessingMode InputMode = EInputProcessingMode::MLAssisted;
+
+    /** Send a reward to DeepTreeEchoCore for combat events involving the owner */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Integration|Config")
+    bool bRewardCognitiveCore = true;
+
+    /** Report damage the owner takes (its OnTakeAnyDamage) as combat events automatically */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Integration|Config")
+    bool bBindOwnerDamageEvents = true;
+
+    /** Reward per point of damage dealt (taken damage is the negative); clamped to [-1, 1] per event */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Integration|Config", meta = (ClampMin = "0.0"))
+    float CombatRewardPerDamage = 0.01f;
 
     /** Visual feedback configuration */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Integration|Config")

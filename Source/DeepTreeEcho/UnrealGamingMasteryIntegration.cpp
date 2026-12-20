@@ -10,6 +10,8 @@
 #include "Animation/AnimInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
+#include "DeepTreeEchoCore.h"
+#include "Core/CombatReward.h"
 
 UUnrealGamingMasteryIntegration::UUnrealGamingMasteryIntegration()
 {
@@ -23,7 +25,30 @@ void UUnrealGamingMasteryIntegration::BeginPlay()
 
     InitializeReferences();
 
+    // Damage applied to the owner (UGameplayStatics::ApplyDamage etc.) becomes a
+    // combat event, and with it a negative reward for the cognitive core
+    if (bBindOwnerDamageEvents && GetOwner())
+    {
+        GetOwner()->OnTakeAnyDamage.AddDynamic(this, &UUnrealGamingMasteryIntegration::HandleOwnerTakeAnyDamage);
+    }
+
     UE_LOG(LogTemp, Log, TEXT("UnrealGamingMasteryIntegration initialized - Full Unreal Engine Integration Active"));
+}
+
+void UUnrealGamingMasteryIntegration::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (GetOwner())
+    {
+        GetOwner()->OnTakeAnyDamage.RemoveDynamic(this, &UUnrealGamingMasteryIntegration::HandleOwnerTakeAnyDamage);
+    }
+
+    Super::EndPlay(EndPlayReason);
+}
+
+void UUnrealGamingMasteryIntegration::HandleOwnerTakeAnyDamage(AActor* DamagedActor, float Damage,
+    const UDamageType* DamageType, AController* InstigatedBy, AActor* DamageCauser)
+{
+    ProcessCombatEvent(TEXT("damage_taken"), DamageCauser, DamagedActor, Damage);
 }
 
 void UUnrealGamingMasteryIntegration::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -88,6 +113,12 @@ void UUnrealGamingMasteryIntegration::InitializeReferences()
     if (!EchobeatsIntegration)
     {
         EchobeatsIntegration = GetOwner()->FindComponentByClass<UEchobeatsGamingIntegration>();
+    }
+
+    // Find the Deep Tree Echo core (receives combat rewards)
+    if (!DeepTreeEchoCore)
+    {
+        DeepTreeEchoCore = GetOwner()->FindComponentByClass<UDeepTreeEchoCore>();
     }
 
     // Initialize position history
@@ -517,6 +548,17 @@ void UUnrealGamingMasteryIntegration::ProcessCombatEvent(const FString& EventTyp
     if (GamingMasterySystem && Source == GetOwner())
     {
         GamingMasterySystem->UpdateSkillProficiency(TEXT("combat"), CombatAnalysis.Accuracy, 0.1f);
+    }
+
+    // Reward the cognitive core: its readout learns from the outcome of its last output
+    if (bRewardCognitiveCore && DeepTreeEchoCore)
+    {
+        const float Reward = dte::ComputeCombatReward(
+            Source == GetOwner(), Target == GetOwner(), Damage, CombatRewardPerDamage);
+        if (Reward != 0.0f)
+        {
+            DeepTreeEchoCore->ReceiveReward(Reward);
+        }
     }
 }
 

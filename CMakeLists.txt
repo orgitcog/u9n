@@ -183,6 +183,8 @@ if(BUILD_TESTING)
     list(FILTER UNIT_TEST_SOURCES EXCLUDE REGEX "ReservoirIntegrationTests.cpp")
     list(FILTER UNIT_TEST_SOURCES EXCLUDE REGEX "SymbolicToNeuralEncoderTests.cpp")
     list(FILTER UNIT_TEST_SOURCES EXCLUDE REGEX "QueueCapacityRegressionTests.cpp")
+    # Built as its own target below: needs the CoreMinimal.h stand-in
+    list(FILTER UNIT_TEST_SOURCES EXCLUDE REGEX "CognitiveReadoutLearningTests.cpp")
     
     if(UNIT_TEST_SOURCES)
         add_executable(DeepTreeEchoUnitTests ${UNIT_TEST_SOURCES})
@@ -204,6 +206,26 @@ if(BUILD_TESTING)
         message(STATUS "Standalone unit tests configured (UE-dependent tests excluded for standalone build)")
         message(STATUS "  NOTE: Full test suite runs within Unreal Engine environment")
     endif()
+
+    # Production readout learning rules, compiled against the CoreMinimal.h
+    # stand-in in DeepTreeEcho/Testing/UEStubs (kept off the main test target's path)
+    add_executable(CognitiveReadoutLearningTests
+        DeepTreeEcho/Testing/UnitTests/CognitiveReadoutLearningTests.cpp
+    )
+    target_link_libraries(CognitiveReadoutLearningTests
+        GTest::gtest
+        GTest::gtest_main
+        Threads::Threads
+        Eigen3::Eigen
+    )
+    target_include_directories(CognitiveReadoutLearningTests PRIVATE
+        ${CMAKE_SOURCE_DIR}/DeepTreeEcho/Testing/UEStubs
+        ${CMAKE_SOURCE_DIR}/DeepTreeEcho
+    )
+    gtest_discover_tests(CognitiveReadoutLearningTests
+        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+        PROPERTIES LABELS "unit"
+    )
 endif()
 
 # ============================================================================

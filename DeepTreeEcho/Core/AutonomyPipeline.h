@@ -27,6 +27,7 @@
 #include "Self/Persona/Backup/PersonaBackupRestore.h"
 #include "Self/CoreSelfEngine.h"
 #include <Eigen/Dense>
+#include <random>
 
 /** Autonomy level of the DTE system */
 enum class EAutonomyLevel : uint8
@@ -90,6 +91,17 @@ struct FAutonomyPipelineConfig
 
     /** Target autonomy level */
     EAutonomyLevel TargetAutonomyLevel = EAutonomyLevel::L2_REFLECTIVE;
+
+    /**
+     * Std-dev of Gaussian exploration noise added to the action preferences
+     * (readout outputs 0..15) every tick. 0 disables it. Reward learning
+     * (ReceiveReward) can only credit actions that were explored, so it
+     * changes no action weights while this is 0.
+     */
+    float ActionExplorationStd = 0.0f;
+
+    /** Seed for the exploration noise */
+    uint32 ExplorationSeed = 0x5eed;
 
     /** Create default configuration */
     static FAutonomyPipelineConfig Default()
@@ -252,6 +264,13 @@ public:
         WireDispatchSlots();
 
         CoreSelf.Initialize();
+
+        // Learning bookkeeping: the state behind the last output, and its exploration
+        LastReadoutState.resize(0);
+        LastExploration = Eigen::VectorXf::Zero(
+            FMath::Min(NumActionOutputs, Cfg.ReadoutConfig.OutputDim));
+        ExplorationRng.seed(Cfg.ExplorationSeed);
+
         Cfg.bSelfModificationEnabled =
             Cfg.bSelfModificationEnabled ||
             (Cfg.TargetAutonomyLevel >= EAutonomyLevel::L3_SELF_MODIFYING);
@@ -304,6 +323,20 @@ public:
 
         // Run AAR cycle: Reservoir → Readout → Feedback → Reservoir
         Eigen::VectorXf AAROutput = AARRelation.Step(CombinedInput, Reservoir, Readout);
+
+        // Remember the state the readout acted on, so TrainReadout/ReceiveReward
+        // can credit this tick's output
+        LastReadoutState = Reservoir.GetState();
+        LastExploration.setZero();
+        if (Cfg.ActionExplorationStd > 0.0f && AAROutput.size() >= LastExploration.size())
+        {
+            std::normal_distribution<float> Noise(0.0f, Cfg.ActionExplorationStd);
+            for (int32 i = 0; i < LastExploration.size(); ++i)
+            {
+                LastExploration(i) = Noise(ExplorationRng);
+            }
+            AAROutput.head(LastExploration.size()) += LastExploration;
+        }
 
         // Run Echobeats: 3 concurrent streams processing reservoir state
         Eigen::VectorXf EchobeatOutput = Echobeats.Tick(CombinedInput, Reservoir.GetState());
@@ -425,7 +458,72 @@ public:
 
     bool IsInitialized() const { return bInitialized; }
 
+    // ═══ LEARNING ═══
+    // The readout starts at zero and only changes through these calls, each of
+    // which credits the output of the most recent Tick().
+
+    /**
+     * Supervised online (RLS) update of readout outputs
+     * [FirstOutput, FirstOutput + Target.size()) toward Target.
+     * Use for demonstrations (action outputs 0..15) or any other teacher signal.
+     *
+     * @return Squared error before the update, or -1 if nothing was learned
+     *         (no Tick yet, online learning off, or the block is out of range)
+     */
+    float TrainReadout(const Eigen::VectorXf& Target, int32 FirstOutput = 0)
+    {
+        if (!bInitialized || !Readout.IsOnlineLearning() ||
+            LastReadoutState.size() != Cfg.ReadoutConfig.InputDim ||
+            Target.size() == 0 || FirstOutput < 0 ||
+            FirstOutput + Target.size() > Cfg.ReadoutConfig.OutputDim)
+        {
+            return -1.0f;
+        }
+        return Readout.UpdateOnlineRows(LastReadoutState, Target, FirstOutput);
+    }
+
+    /**
+     * Reward for the action produced by the last Tick().
+     * - Applies the reward to the somatic emotion, as before.
+     * - Trains the emotion outputs (16..21) to anticipate that appraisal from
+     *   the state (a learned somatic marker).
+     * - Applies a reward-modulated update to the action outputs (0..15),
+     *   which needs ActionExplorationStd > 0.
+     *
+     * @return Advantage (reward minus running baseline)
+     */
+    float ReceiveReward(float Reward)
+    {
+        if (!bInitialized)
+        {
+            return 0.0f;
+        }
+
+        Eigen::VectorXf Appraisal(6);
+        Appraisal << Reward, 0.0f, FMath::Abs(Reward), 0.0f, 0.0f, 0.0f;
+        SomaticEngine.UpdateEmotion(Appraisal);
+
+        if (LastReadoutState.size() != Cfg.ReadoutConfig.InputDim)
+        {
+            return 0.0f;
+        }
+
+        if (Cfg.ReadoutConfig.OutputDim >= EmotionOutputOffset + Appraisal.size())
+        {
+            TrainReadout(Appraisal, EmotionOutputOffset);
+        }
+
+        return Readout.UpdateFromReward(LastReadoutState, LastExploration, Reward, 0);
+    }
+
+    /** Exploration noise added to the action outputs on the last Tick() */
+    const Eigen::VectorXf& GetLastExploration() const { return LastExploration; }
+
 private:
+    /** Readout layout (see FCognitiveReadoutNode): 16 actions, then 6 emotions */
+    static constexpr int32 NumActionOutputs = 16;
+    static constexpr int32 EmotionOutputOffset = 16;
+
     void WireDispatchSlots()
     {
         // Wire echobeat steps 0-11 to shell dispatch
@@ -548,4 +646,9 @@ private:
     EAutonomyLevel CurrentAutonomy = EAutonomyLevel::L0_REACTIVE;
     FPipelineTelemetry Telemetry;
     bool bInitialized = false;
+
+    // Learning
+    Eigen::VectorXf LastReadoutState;   // Reservoir state behind the last output
+    Eigen::VectorXf LastExploration;    // Noise added to the action outputs last tick
+    std::mt19937 ExplorationRng;
 };
