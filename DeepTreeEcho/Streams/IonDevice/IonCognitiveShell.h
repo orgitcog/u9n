@@ -16,9 +16,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
 #include "CoreMinimal.h"
 #include "ion-device-unit.h"
-#include "DeepTreeEcho/NanEcho/DteNodes/EchobeatNode.h"
-#include "DeepTreeEcho/NanEcho/DteNodes/MembraneNode.h"
-#include "DeepTreeEcho/NanEcho/DteNodes/IntrospectionNode.h"
+#include "NanEcho/DteNodes/EchobeatNode.h"
+#include "NanEcho/DteNodes/MembraneNode.h"
+#include "NanEcho/DteNodes/IntrospectionNode.h"
 #include <array>
 #include <functional>
 #include <cstdint>

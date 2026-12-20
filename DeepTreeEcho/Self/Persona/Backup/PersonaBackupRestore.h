@@ -15,9 +15,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
 #include "CoreMinimal.h"
 #include "IdentityCoreMLP.h"
-#include "DeepTreeEcho/Persona/SomaticDecisionEngine.h"
-#include "DeepTreeEcho/NanEcho/DteNodes/EchoReservoirNode.h"
-#include "DeepTreeEcho/NanEcho/DteNodes/IntrospectionNode.h"
+#include "Persona/SomaticDecisionEngine.h"
+#include "NanEcho/DteNodes/EchoReservoirNode.h"
+#include "NanEcho/DteNodes/IntrospectionNode.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"

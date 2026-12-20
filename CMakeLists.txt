@@ -208,7 +208,7 @@ if(BUILD_TESTING)
     endif()
 
     # Production readout learning rules, compiled against the CoreMinimal.h
-    # stand-in in Source/DeepTreeEcho (kept off the main test target's path)
+    # stand-in in DeepTreeEcho/Testing/UEStubs (kept off the main test target's path)
     add_executable(CognitiveReadoutLearningTests
         DeepTreeEcho/Testing/UnitTests/CognitiveReadoutLearningTests.cpp
     )
@@ -219,7 +219,7 @@ if(BUILD_TESTING)
         Eigen3::Eigen
     )
     target_include_directories(CognitiveReadoutLearningTests PRIVATE
-        ${CMAKE_SOURCE_DIR}/Source/DeepTreeEcho
+        ${CMAKE_SOURCE_DIR}/DeepTreeEcho/Testing/UEStubs
         ${CMAKE_SOURCE_DIR}/DeepTreeEcho
     )
     gtest_discover_tests(CognitiveReadoutLearningTests

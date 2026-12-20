@@ -4,7 +4,7 @@
 // reward-modulated update used by FAutonomyPipeline::ReceiveReward.
 //
 // Built as its own target (see root CMakeLists.txt) because the node includes
-// CoreMinimal.h, resolved here by the stand-in in Source/DeepTreeEcho.
+// CoreMinimal.h, resolved here by the stand-in in DeepTreeEcho/Testing/UEStubs.
 
 #include <gtest/gtest.h>
 #include <cmath>

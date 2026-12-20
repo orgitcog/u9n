@@ -77,7 +77,7 @@ enum class EGamingCognitiveStep : uint8
  * Current state of a cognitive stream
  */
 USTRUCT(BlueprintType)
-struct FStreamState
+struct FEchobeatsStreamState
 {
     GENERATED_BODY()
 
@@ -113,7 +113,7 @@ struct FStreamState
     UPROPERTY(BlueprintReadWrite, Category = "Stream")
     float ErrorRate = 0.0f;
 
-    FStreamState()
+    FEchobeatsStreamState()
         : Phase(ECognitiveStreamPhase::Perception)
         , CurrentStep(EGamingCognitiveStep::Step1_SensoryInput)
         , StepIndex(1)
@@ -129,7 +129,7 @@ struct FStreamState
  * Triads: {1,5,9}, {2,6,10}, {3,7,11}, {4,8,12}
  */
 USTRUCT(BlueprintType)
-struct FTriadState
+struct FEchobeatsTriadState
 {
     GENERATED_BODY()
 
@@ -153,7 +153,7 @@ struct FTriadState
     UPROPERTY(BlueprintReadWrite, Category = "Triad")
     TArray<float> IntegratedOutput;
 
-    FTriadState()
+    FEchobeatsTriadState()
         : TriadIndex(0)
         , SynchronizationQuality(1.0f)
         , CrossStreamCoherence(1.0f)
@@ -360,19 +360,19 @@ public:
 
     /** Perception stream state */
     UPROPERTY(BlueprintReadOnly, Category = "Echobeats|Streams")
-    FStreamState PerceptionStream;
+    FEchobeatsStreamState PerceptionStream;
 
     /** Action stream state */
     UPROPERTY(BlueprintReadOnly, Category = "Echobeats|Streams")
-    FStreamState ActionStream;
+    FEchobeatsStreamState ActionStream;
 
     /** Simulation stream state */
     UPROPERTY(BlueprintReadOnly, Category = "Echobeats|Streams")
-    FStreamState SimulationStream;
+    FEchobeatsStreamState SimulationStream;
 
     /** Current triad states */
     UPROPERTY(BlueprintReadOnly, Category = "Echobeats|Streams")
-    TArray<FTriadState> TriadStates;
+    TArray<FEchobeatsTriadState> TriadStates;
 
     // ========================================
     // GAMING STATE
