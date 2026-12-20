@@ -56,8 +56,18 @@ The scores below describe `e5483c7`. The PR that adds this evaluation also close
   - Reward-only learning reaches under 5% of the initial policy error.
   - P stays bounded.
 
+**Combat events now reward the core.**
+- **Event path:** `UUnrealGamingMasteryIntegration::ProcessCombatEvent` computes `dte::ComputeCombatReward` (`Core/CombatReward.h`) and sends it to the `UDeepTreeEchoCore` on the same actor.
+  - Damage the owner deals is rewarded.
+  - Damage it takes is punished.
+  - Each event is clamped to ±1 and scaled by `CombatRewardPerDamage`.
+- **Automatic damage-taken reward:** the component binds the owner's `OnTakeAnyDamage`, so any damage applied to the owner is reported without game code.
+  - Damage dealt still has to be reported by the game through `ProcessCombatEvent`.
+- **Tests:** 6 new tests cover the reward function (`CombatRewardTests.cpp`). The binding itself is not tested; it uses the standard UE delegate API and was not compiled against real UE.
+- **In the core, the reward trains only the emotion outputs.** `UDeepTreeEchoCore::TickAutonomyPipeline` discards the pipeline's output, so the core's action outputs drive nothing yet.
+
 **What this does not change:**
-- Nothing in the game yet calls `ReceiveReward` or records demonstrations, so the running agent still has no teacher signal.
+- The repo has no game content (`Content/` holds only placeholders), so no pawn, map or Blueprint produces combat events yet.
 - Auto-RL's weights are still not applied. As wired, it could not learn anyway: it receives the action before exploration noise is added.
 - The pipeline itself still cannot be compiled outside Unreal, so only the readout's learning rules are tested directly. The pipeline wiring was checked only by compiling it against stub headers.
 
@@ -138,7 +148,10 @@ The architecture's names (12-step cycle, 4E cognition, active inference, autogno
 ## Highest-value next steps
 
 1. **Make the Unreal build compile and link,** and add a UBT build to CI. Either compile the subsystems `DeepTreeEchoCore` calls (reservoir, memory, cycle manager) or remove those calls.
-2. **Feed the learning loop.** The readout can now learn (see the update above). Next, call `UDeepTreeEchoCore::ReceiveReward` from game events, and enable `ActionExplorationStd` for the actions that should learn from reward.
+2. **Feed the learning loop.** The readout can now learn, and damage taken rewards it automatically (see the update above). Next:
+   - Build a test map with a pawn that carries the core and the gaming integration.
+   - Report damage dealt through `ProcessCombatEvent`.
+   - Make `TickAutonomyPipeline` act on the pipeline's action output. Only then enable `ActionExplorationStd`.
 3. **Point tests at production code.** Replace test-local mock classes with the real headers, as `CognitiveActionArbiterTests.cpp` already does.
 4. **Wire OpenCogEcho into a module.** Use it for at least one real decision in the loop; today it is standalone.
 5. **Add task-level evaluations of the agent,** not just its components: a fixed game scenario with a score, measured over repeated runs and compared with a scripted baseline. Re-run this rubric afterwards.
