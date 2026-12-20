@@ -41,7 +41,7 @@ namespace DeepTreeEcho {
 /**
  * Cognitive stream identifiers mapping to triadic nervous system
  */
-enum class ECognitiveStream : uint8_t {
+enum class EThreadPoolCognitiveStream : uint8_t {
     Cerebral = 0,   // Stream 0: Perception, analysis, planning (neocortex)
     Somatic = 1,    // Stream 1: Action, motor control, behavior (basal)
     Autonomic = 2   // Stream 2: Simulation, emotion, prediction (limbic)
@@ -88,7 +88,7 @@ struct FCognitiveTask {
     std::function<void()> Work;
     
     // Cognitive stream affinity
-    ECognitiveStream Stream = ECognitiveStream::Cerebral;
+    EThreadPoolCognitiveStream Stream = EThreadPoolCognitiveStream::Cerebral;
     
     // Current phase in cognitive loop
     ECognitivePhase Phase = ECognitivePhase::Perception;
@@ -124,7 +124,7 @@ struct FTaskResult {
     uint64_t TaskId;
     bool Success;
     std::chrono::microseconds ExecutionTime;
-    ECognitiveStream Stream;
+    EThreadPoolCognitiveStream Stream;
     int32_t Step;
 };
 
@@ -249,19 +249,19 @@ public:
     static constexpr int32_t TRIADS_PER_CYCLE = 4;
     
     // Step-to-stream mapping (triads phased 120° apart)
-    static constexpr std::array<ECognitiveStream, STEPS_PER_CYCLE> StepStreamMap = {{
-        ECognitiveStream::Cerebral,   // Step 1
-        ECognitiveStream::Somatic,    // Step 2
-        ECognitiveStream::Autonomic,  // Step 3
-        ECognitiveStream::Cerebral,   // Step 4
-        ECognitiveStream::Somatic,    // Step 5
-        ECognitiveStream::Autonomic,  // Step 6
-        ECognitiveStream::Cerebral,   // Step 7
-        ECognitiveStream::Somatic,    // Step 8
-        ECognitiveStream::Autonomic,  // Step 9
-        ECognitiveStream::Cerebral,   // Step 10
-        ECognitiveStream::Somatic,    // Step 11
-        ECognitiveStream::Autonomic   // Step 12
+    static constexpr std::array<EThreadPoolCognitiveStream, STEPS_PER_CYCLE> StepStreamMap = {{
+        EThreadPoolCognitiveStream::Cerebral,   // Step 1
+        EThreadPoolCognitiveStream::Somatic,    // Step 2
+        EThreadPoolCognitiveStream::Autonomic,  // Step 3
+        EThreadPoolCognitiveStream::Cerebral,   // Step 4
+        EThreadPoolCognitiveStream::Somatic,    // Step 5
+        EThreadPoolCognitiveStream::Autonomic,  // Step 6
+        EThreadPoolCognitiveStream::Cerebral,   // Step 7
+        EThreadPoolCognitiveStream::Somatic,    // Step 8
+        EThreadPoolCognitiveStream::Autonomic,  // Step 9
+        EThreadPoolCognitiveStream::Cerebral,   // Step 10
+        EThreadPoolCognitiveStream::Somatic,    // Step 11
+        EThreadPoolCognitiveStream::Autonomic   // Step 12
     }};
     
     // Step-to-phase mapping
@@ -349,7 +349,7 @@ public:
      * @param Timeout Maximum wait time
      * @return True if all tasks completed
      */
-    bool WaitForStream(ECognitiveStream Stream, std::chrono::milliseconds Timeout = std::chrono::milliseconds(1000));
+    bool WaitForStream(EThreadPoolCognitiveStream Stream, std::chrono::milliseconds Timeout = std::chrono::milliseconds(1000));
     
     //=========================================================================
     // Cognitive Loop Control
@@ -375,7 +375,7 @@ public:
     /**
      * Get the current cognitive stream
      */
-    ECognitiveStream GetCurrentStream() const {
+    EThreadPoolCognitiveStream GetCurrentStream() const {
         return GetStreamForStep(CurrentStep.load());
     }
     
@@ -400,7 +400,7 @@ public:
     /**
      * Get the cognitive stream for a given step
      */
-    static ECognitiveStream GetStreamForStep(int32_t Step) {
+    static EThreadPoolCognitiveStream GetStreamForStep(int32_t Step) {
         return StepStreamMap[(Step - 1) % STEPS_PER_CYCLE];
     }
     
@@ -485,7 +485,7 @@ public:
     /**
      * Get stream-specific metrics
      */
-    const FStreamMetrics& GetStreamMetrics(ECognitiveStream Stream) const {
+    const FStreamMetrics& GetStreamMetrics(EThreadPoolCognitiveStream Stream) const {
         return Metrics.StreamMetrics[static_cast<size_t>(Stream)];
     }
     
@@ -554,7 +554,7 @@ private:
     /**
      * Worker thread main loop
      */
-    void WorkerLoop(ECognitiveStream Stream, int32_t ThreadIndex);
+    void WorkerLoop(EThreadPoolCognitiveStream Stream, int32_t ThreadIndex);
     
     /**
      * Process a single task
@@ -584,11 +584,11 @@ private:
 /**
  * Convert cognitive stream to string
  */
-inline const char* ToString(ECognitiveStream Stream) {
+inline const char* ToString(EThreadPoolCognitiveStream Stream) {
     switch (Stream) {
-        case ECognitiveStream::Cerebral: return "Cerebral";
-        case ECognitiveStream::Somatic: return "Somatic";
-        case ECognitiveStream::Autonomic: return "Autonomic";
+        case EThreadPoolCognitiveStream::Cerebral: return "Cerebral";
+        case EThreadPoolCognitiveStream::Somatic: return "Somatic";
+        case EThreadPoolCognitiveStream::Autonomic: return "Autonomic";
         default: return "Unknown";
     }
 }

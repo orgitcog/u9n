@@ -244,7 +244,7 @@ FSalienceLandscape UWisdomCultivation::GetSalienceLandscape() const
 
 void UWisdomCultivation::AddAffordance(const FString& Id, const FString& Action, float Availability, float ExpectedUtility)
 {
-    FAffordance Affordance;
+    FWisdomAffordance Affordance;
     Affordance.Id = Id;
     Affordance.Action = Action;
     Affordance.Availability = FMath::Clamp(Availability, 0.0f, 1.0f);
@@ -258,7 +258,7 @@ void UWisdomCultivation::AddAffordance(const FString& Id, const FString& Action,
 
 void UWisdomCultivation::UpdateAffordanceAvailability(const FString& Id, float Availability)
 {
-    for (FAffordance& Affordance : CurrentState.AffordanceLandscape.Affordances)
+    for (FWisdomAffordance& Affordance : CurrentState.AffordanceLandscape.Affordances)
     {
         if (Affordance.Id == Id)
         {
@@ -268,12 +268,12 @@ void UWisdomCultivation::UpdateAffordanceAvailability(const FString& Id, float A
     }
 }
 
-FAffordance UWisdomCultivation::GetBestAffordance() const
+FWisdomAffordance UWisdomCultivation::GetBestAffordance() const
 {
-    FAffordance Best;
+    FWisdomAffordance Best;
     float MaxScore = -1.0f;
 
-    for (const FAffordance& Affordance : CurrentState.AffordanceLandscape.Affordances)
+    for (const FWisdomAffordance& Affordance : CurrentState.AffordanceLandscape.Affordances)
     {
         // Score = utility * availability * contextual fit - risk
         float Score = Affordance.ExpectedUtility * Affordance.Availability * 
@@ -542,7 +542,7 @@ void UWisdomCultivation::ProcessAffordanceLandscape(float DeltaTime)
         FMath::Min(1.0f, CurrentState.AffordanceLandscape.Affordances.Num() / 10.0f);
 
     // Update action readiness based on best affordance
-    FAffordance Best = GetBestAffordance();
+    FWisdomAffordance Best = GetBestAffordance();
     CurrentState.AffordanceLandscape.ActionReadiness = Best.Availability * Best.ContextualFit;
 }
 

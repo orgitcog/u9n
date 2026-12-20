@@ -147,7 +147,9 @@ The architecture's names (12-step cycle, 4E cognition, active inference, autogno
 
 ## Highest-value next steps
 
-1. **Make the Unreal build compile and link,** and add a UBT build to CI. Either compile the subsystems `DeepTreeEchoCore` calls (reservoir, memory, cycle manager) or remove those calls.
+1. **Verify the Unreal build with UBT,** and add a UBT build to CI. The module now compiles every subsystem `DeepTreeEchoCore` calls (20 sources plus the Ion device), with header mirrors kept in sync by `tools/sync_uht_mirrors.py`.
+   - Static checks pass: every call resolves to a compiled definition, there are no duplicate definitions, and no translation unit includes both a mirror and its original.
+   - None of it has been compiled by a real Unreal toolchain.
 2. **Feed the learning loop.** The readout can now learn, and damage taken rewards it automatically (see the update above). Next:
    - Build a test map with a pawn that carries the core and the gaming integration.
    - Report damage dealt through `ProcessCombatEvent`.

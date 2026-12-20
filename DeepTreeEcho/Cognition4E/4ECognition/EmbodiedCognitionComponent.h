@@ -49,7 +49,7 @@ struct FBodySchema
  * Sensorimotor Contingency - Action-perception relationship
  */
 USTRUCT(BlueprintType)
-struct FSensorimotorContingency
+struct FEmbodiedContingency
 {
     GENERATED_BODY()
 
@@ -152,7 +152,7 @@ struct FCognitiveTool
  * Somatic Marker - Body-based emotional signal
  */
 USTRUCT(BlueprintType)
-struct FSomaticMarker
+struct FEmbodiedSomaticMarker
 {
     GENERATED_BODY()
 
@@ -228,7 +228,7 @@ public:
 
     /** Active somatic markers */
     UPROPERTY(BlueprintReadOnly, Category = "4E|Embodied")
-    TArray<FSomaticMarker> ActiveSomaticMarkers;
+    TArray<FEmbodiedSomaticMarker> ActiveSomaticMarkers;
 
     // ========================================
     // EMBEDDED STATE
@@ -248,7 +248,7 @@ public:
 
     /** Learned sensorimotor contingencies */
     UPROPERTY(BlueprintReadOnly, Category = "4E|Enacted")
-    TArray<FSensorimotorContingency> LearnedContingencies;
+    TArray<FEmbodiedContingency> LearnedContingencies;
 
     /** Current action-perception loop state */
     UPROPERTY(BlueprintReadOnly, Category = "4E|Enacted")
@@ -280,7 +280,7 @@ public:
 
     /** Get somatic marker for stimulus */
     UFUNCTION(BlueprintCallable, Category = "4E|Embodied")
-    FSomaticMarker GetSomaticMarkerForStimulus(const FString& Stimulus) const;
+    FEmbodiedSomaticMarker GetSomaticMarkerForStimulus(const FString& Stimulus) const;
 
     /** Check if position is in peripersonal space */
     UFUNCTION(BlueprintCallable, Category = "4E|Embodied")

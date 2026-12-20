@@ -348,7 +348,7 @@ void USensorimotorIntegration::UpdateBodySchema()
     EmbodimentState.BodySchema.Stability = FMath::Clamp(1.0f - Speed * 0.001f, 0.0f, 1.0f);
 }
 
-FBodySchema USensorimotorIntegration::GetBodySchema() const
+FSensorimotorBodySchema USensorimotorIntegration::GetBodySchema() const
 {
     return EmbodimentState.BodySchema;
 }

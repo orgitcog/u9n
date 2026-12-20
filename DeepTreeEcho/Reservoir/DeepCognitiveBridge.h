@@ -151,7 +151,7 @@ struct FConcurrentStreamState
  * Captures the state across all four dimensions of embodied cognition
  */
 USTRUCT(BlueprintType)
-struct F4ECognitionState
+struct FBridge4ECognitionState
 {
     GENERATED_BODY()
 
@@ -185,7 +185,7 @@ struct F4ECognitionState
  * Represents a level in the nested shell structure
  */
 USTRUCT(BlueprintType)
-struct FNestedShellLevel
+struct FBridgeNestedShellLevel
 {
     GENERATED_BODY()
 
@@ -208,6 +208,10 @@ struct FNestedShellLevel
     /** Inter-term coupling strengths */
     UPROPERTY(BlueprintReadWrite)
     TArray<float> CouplingStrengths;
+
+    /** Coupling strength from this level to the next (used by ComputeShellCoupling) */
+    UPROPERTY(BlueprintReadWrite)
+    float InterLevelCoupling = 0.5f;
 };
 
 /**
@@ -280,11 +284,11 @@ public:
 
     /** 4E cognition state */
     UPROPERTY(BlueprintReadOnly, Category = "CognitiveBridge|State")
-    F4ECognitionState CognitionState4E;
+    FBridge4ECognitionState CognitionState4E;
 
     /** Nested shell levels (4 levels) */
     UPROPERTY(BlueprintReadOnly, Category = "CognitiveBridge|State")
-    TArray<FNestedShellLevel> NestedShells;
+    TArray<FBridgeNestedShellLevel> NestedShells;
 
     /** Step history for pattern analysis */
     UPROPERTY(BlueprintReadOnly, Category = "CognitiveBridge|State")
@@ -380,7 +384,7 @@ public:
 
     /** Get nested shell state */
     UFUNCTION(BlueprintCallable, Category = "CognitiveBridge|NestedShells")
-    FNestedShellLevel GetNestedShellState(int32 Level) const;
+    FBridgeNestedShellLevel GetNestedShellState(int32 Level) const;
 
     /** Propagate through nested shells */
     UFUNCTION(BlueprintCallable, Category = "CognitiveBridge|NestedShells")

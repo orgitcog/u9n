@@ -30,7 +30,7 @@ enum class ECognitiveStream : uint8
 /**
  * State of a single cognitive stream at a given beat step.
  */
-struct FStreamState
+struct FEchobeatStreamState
 {
     /** Current phase of this stream */
     EBeatPhase Phase = EBeatPhase::PERCEIVE;
@@ -143,7 +143,7 @@ public:
         // Initialize 3 streams with phase offsets
         for (int32 i = 0; i < Cfg.NumStreams; ++i)
         {
-            FStreamState Stream;
+            FEchobeatStreamState Stream;
             Stream.State = Eigen::VectorXf::Zero(Cfg.StateDim);
             Stream.PhaseOutput = Eigen::VectorXf::Zero(Cfg.StateDim);
             Stream.Offset = i * Cfg.PhaseOffset;
@@ -229,7 +229,7 @@ public:
     }
 
     /** Get stream state for inspection */
-    const FStreamState& GetStreamState(ECognitiveStream Stream) const
+    const FEchobeatStreamState& GetStreamState(ECognitiveStream Stream) const
     {
         return Streams[static_cast<int32>(Stream)];
     }
@@ -253,7 +253,7 @@ public:
     }
 
 private:
-    Eigen::VectorXf ExecutePerceive(FStreamState& Stream,
+    Eigen::VectorXf ExecutePerceive(FEchobeatStreamState& Stream,
         const Eigen::VectorXf& Sensory, const Eigen::VectorXf& Reservoir)
     {
         // Perceive: integrate sensory data with reservoir context
@@ -267,7 +267,7 @@ private:
         return Out;
     }
 
-    Eigen::VectorXf ExecuteAct(FStreamState& Stream, const Eigen::VectorXf& Reservoir)
+    Eigen::VectorXf ExecuteAct(FEchobeatStreamState& Stream, const Eigen::VectorXf& Reservoir)
     {
         // Act: generate action signal from stream state + reservoir
         Eigen::VectorXf Out = Eigen::VectorXf::Zero(Cfg.StateDim);
@@ -277,7 +277,7 @@ private:
         return Out;
     }
 
-    Eigen::VectorXf ExecuteIntegrate(FStreamState& Stream, const Eigen::VectorXf& Reservoir)
+    Eigen::VectorXf ExecuteIntegrate(FEchobeatStreamState& Stream, const Eigen::VectorXf& Reservoir)
     {
         // Integrate: consolidate stream state with reservoir patterns
         Eigen::VectorXf Out = 0.5f * (Stream.State + Stream.PhaseOutput);
@@ -285,7 +285,7 @@ private:
         return Out;
     }
 
-    Eigen::VectorXf ExecuteReflect(FStreamState& Stream, const Eigen::VectorXf& Reservoir)
+    Eigen::VectorXf ExecuteReflect(FEchobeatStreamState& Stream, const Eigen::VectorXf& Reservoir)
     {
         // Reflect: meta-cognitive assessment of stream coherence
         float StateNorm = Stream.State.norm();
@@ -319,7 +319,7 @@ private:
     }
 
     FEchobeatConfig Cfg;
-    std::array<FStreamState, 3> Streams;
+    std::array<FEchobeatStreamState, 3> Streams;
     int32 CurrentStep = 0;
     FThreadMultiplexState MultiplexState;
     bool bInitialized = false;

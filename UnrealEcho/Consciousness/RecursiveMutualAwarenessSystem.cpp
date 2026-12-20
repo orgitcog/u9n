@@ -77,32 +77,32 @@ void URecursiveMutualAwarenessSystem::UpdateMutualAwareness()
 
     // Stream 1 (Perceiving) awareness
     Matrix.Stream1_Aware_Of_Stream2 = ComputeAwarenessBetweenStreams(
-        EConsciousnessStream::Perceiving,
-        EConsciousnessStream::Acting
+        EAwarenessStream::Perceiving,
+        EAwarenessStream::Acting
     );
     Matrix.Stream1_Aware_Of_Stream3 = ComputeAwarenessBetweenStreams(
-        EConsciousnessStream::Perceiving,
-        EConsciousnessStream::Reflecting
+        EAwarenessStream::Perceiving,
+        EAwarenessStream::Reflecting
     );
 
     // Stream 2 (Acting) awareness
     Matrix.Stream2_Aware_Of_Stream1 = ComputeAwarenessBetweenStreams(
-        EConsciousnessStream::Acting,
-        EConsciousnessStream::Perceiving
+        EAwarenessStream::Acting,
+        EAwarenessStream::Perceiving
     );
     Matrix.Stream2_Aware_Of_Stream3 = ComputeAwarenessBetweenStreams(
-        EConsciousnessStream::Acting,
-        EConsciousnessStream::Reflecting
+        EAwarenessStream::Acting,
+        EAwarenessStream::Reflecting
     );
 
     // Stream 3 (Reflecting) awareness
     Matrix.Stream3_Aware_Of_Stream1 = ComputeAwarenessBetweenStreams(
-        EConsciousnessStream::Reflecting,
-        EConsciousnessStream::Perceiving
+        EAwarenessStream::Reflecting,
+        EAwarenessStream::Perceiving
     );
     Matrix.Stream3_Aware_Of_Stream2 = ComputeAwarenessBetweenStreams(
-        EConsciousnessStream::Reflecting,
-        EConsciousnessStream::Acting
+        EAwarenessStream::Reflecting,
+        EAwarenessStream::Acting
     );
 
     // Update derived metrics
@@ -121,8 +121,8 @@ void URecursiveMutualAwarenessSystem::UpdateMutualAwareness()
 }
 
 float URecursiveMutualAwarenessSystem::ComputeAwarenessBetweenStreams(
-    EConsciousnessStream Source,
-    EConsciousnessStream Target) const
+    EAwarenessStream Source,
+    EAwarenessStream Target) const
 {
     // Compute awareness based on:
     // 1. Activity level of target stream
@@ -135,7 +135,7 @@ float URecursiveMutualAwarenessSystem::ComputeAwarenessBetweenStreams(
     float TargetActivity = 0.5f;
     switch (Target)
     {
-    case EConsciousnessStream::Perceiving:
+    case EAwarenessStream::Perceiving:
         TargetActivity = FMath::Clamp(
             SharedState.PerceptualState.Sensations.Num() / 10.0f,
             0.0f,
@@ -143,7 +143,7 @@ float URecursiveMutualAwarenessSystem::ComputeAwarenessBetweenStreams(
         );
         break;
 
-    case EConsciousnessStream::Acting:
+    case EAwarenessStream::Acting:
         TargetActivity = FMath::Clamp(
             (SharedState.ActionState.Actions.Num() + SharedState.ActionState.Emotions.Num()) / 10.0f,
             0.0f,
@@ -151,7 +151,7 @@ float URecursiveMutualAwarenessSystem::ComputeAwarenessBetweenStreams(
         );
         break;
 
-    case EConsciousnessStream::Reflecting:
+    case EAwarenessStream::Reflecting:
         TargetActivity = FMath::Clamp(
             (SharedState.ReflectiveState.Thoughts.Num() + SharedState.ReflectiveState.Insights.Num()) / 10.0f,
             0.0f,

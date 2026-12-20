@@ -40,24 +40,24 @@ void UMemoryConsciousnessIntegration::FindComponentReferences()
 void UMemoryConsciousnessIntegration::InitializeBindings()
 {
     // Initialize stream bindings for all three consciousness streams
-    StreamBindings.Add(EConsciousnessStream::Perceiving, FStreamMemoryBinding());
-    StreamBindings.Add(EConsciousnessStream::Acting, FStreamMemoryBinding());
-    StreamBindings.Add(EConsciousnessStream::Reflecting, FStreamMemoryBinding());
+    StreamBindings.Add(EAwarenessStream::Perceiving, FStreamMemoryBinding());
+    StreamBindings.Add(EAwarenessStream::Acting, FStreamMemoryBinding());
+    StreamBindings.Add(EAwarenessStream::Reflecting, FStreamMemoryBinding());
 
     // Initialize stream binding properties
-    StreamBindings[EConsciousnessStream::Perceiving].StreamType = EConsciousnessStream::Perceiving;
-    StreamBindings[EConsciousnessStream::Perceiving].ActivationModifier = 1.0f;
+    StreamBindings[EAwarenessStream::Perceiving].StreamType = EAwarenessStream::Perceiving;
+    StreamBindings[EAwarenessStream::Perceiving].ActivationModifier = 1.0f;
 
-    StreamBindings[EConsciousnessStream::Acting].StreamType = EConsciousnessStream::Acting;
-    StreamBindings[EConsciousnessStream::Acting].ActivationModifier = 1.2f; // Actions get higher encoding
+    StreamBindings[EAwarenessStream::Acting].StreamType = EAwarenessStream::Acting;
+    StreamBindings[EAwarenessStream::Acting].ActivationModifier = 1.2f; // Actions get higher encoding
 
-    StreamBindings[EConsciousnessStream::Reflecting].StreamType = EConsciousnessStream::Reflecting;
-    StreamBindings[EConsciousnessStream::Reflecting].ActivationModifier = 0.8f;
+    StreamBindings[EAwarenessStream::Reflecting].StreamType = EAwarenessStream::Reflecting;
+    StreamBindings[EAwarenessStream::Reflecting].ActivationModifier = 0.8f;
 
     // Initialize working memory arrays
-    StreamWorkingMemory.Add(EConsciousnessStream::Perceiving, TArray<FConsciousnessWorkingMemorySlot>());
-    StreamWorkingMemory.Add(EConsciousnessStream::Acting, TArray<FConsciousnessWorkingMemorySlot>());
-    StreamWorkingMemory.Add(EConsciousnessStream::Reflecting, TArray<FConsciousnessWorkingMemorySlot>());
+    StreamWorkingMemory.Add(EAwarenessStream::Perceiving, TArray<FConsciousnessWorkingMemorySlot>());
+    StreamWorkingMemory.Add(EAwarenessStream::Acting, TArray<FConsciousnessWorkingMemorySlot>());
+    StreamWorkingMemory.Add(EAwarenessStream::Reflecting, TArray<FConsciousnessWorkingMemorySlot>());
 }
 
 void UMemoryConsciousnessIntegration::TickComponent(float DeltaTime, ELevelTick TickType,
@@ -84,17 +84,17 @@ void UMemoryConsciousnessIntegration::TickComponent(float DeltaTime, ELevelTick 
             CurrentCycleStep = NewStep;
 
             // Determine active stream based on cycle step
-            EConsciousnessStream ActiveStream;
+            EAwarenessStream ActiveStream;
             switch ((CurrentCycleStep - 1) % 3)
             {
             case 0:
-                ActiveStream = EConsciousnessStream::Perceiving;
+                ActiveStream = EAwarenessStream::Perceiving;
                 break;
             case 1:
-                ActiveStream = EConsciousnessStream::Acting;
+                ActiveStream = EAwarenessStream::Acting;
                 break;
             default:
-                ActiveStream = EConsciousnessStream::Reflecting;
+                ActiveStream = EAwarenessStream::Reflecting;
                 break;
             }
 
@@ -119,7 +119,7 @@ void UMemoryConsciousnessIntegration::TickComponent(float DeltaTime, ELevelTick 
 // STREAM-MEMORY BINDING IMPLEMENTATION
 // ========================================
 
-void UMemoryConsciousnessIntegration::BindStreamToMemory(EConsciousnessStream Stream,
+void UMemoryConsciousnessIntegration::BindStreamToMemory(EAwarenessStream Stream,
                                                           const TArray<float>& StateEmbedding)
 {
     FStreamMemoryBinding* Binding = StreamBindings.Find(Stream);
@@ -144,7 +144,7 @@ void UMemoryConsciousnessIntegration::BindStreamToMemory(EConsciousnessStream St
     }
 }
 
-void UMemoryConsciousnessIntegration::UnbindStream(EConsciousnessStream Stream)
+void UMemoryConsciousnessIntegration::UnbindStream(EAwarenessStream Stream)
 {
     FStreamMemoryBinding* Binding = StreamBindings.Find(Stream);
     if (Binding)
@@ -155,7 +155,7 @@ void UMemoryConsciousnessIntegration::UnbindStream(EConsciousnessStream Stream)
     }
 }
 
-FStreamMemoryBinding UMemoryConsciousnessIntegration::GetStreamBinding(EConsciousnessStream Stream) const
+FStreamMemoryBinding UMemoryConsciousnessIntegration::GetStreamBinding(EAwarenessStream Stream) const
 {
     if (const FStreamMemoryBinding* Binding = StreamBindings.Find(Stream))
     {
@@ -164,7 +164,7 @@ FStreamMemoryBinding UMemoryConsciousnessIntegration::GetStreamBinding(EConsciou
     return FStreamMemoryBinding();
 }
 
-void UMemoryConsciousnessIntegration::UpdateRetrievalCue(EConsciousnessStream Stream,
+void UMemoryConsciousnessIntegration::UpdateRetrievalCue(EAwarenessStream Stream,
                                                           const TArray<float>& Cue)
 {
     FStreamMemoryBinding* Binding = StreamBindings.Find(Stream);
@@ -178,7 +178,7 @@ void UMemoryConsciousnessIntegration::UpdateRetrievalCue(EConsciousnessStream St
 // WORKING MEMORY IMPLEMENTATION
 // ========================================
 
-bool UMemoryConsciousnessIntegration::LoadToWorkingMemory(EConsciousnessStream Stream, int64 NodeID)
+bool UMemoryConsciousnessIntegration::LoadToWorkingMemory(EAwarenessStream Stream, int64 NodeID)
 {
     TArray<FConsciousnessWorkingMemorySlot>* WM = StreamWorkingMemory.Find(Stream);
     if (!WM || !MemorySystem)
@@ -229,7 +229,7 @@ bool UMemoryConsciousnessIntegration::LoadToWorkingMemory(EConsciousnessStream S
     return true;
 }
 
-void UMemoryConsciousnessIntegration::RemoveFromWorkingMemory(EConsciousnessStream Stream, int64 NodeID)
+void UMemoryConsciousnessIntegration::RemoveFromWorkingMemory(EAwarenessStream Stream, int64 NodeID)
 {
     TArray<FConsciousnessWorkingMemorySlot>* WM = StreamWorkingMemory.Find(Stream);
     if (!WM)
@@ -249,7 +249,7 @@ void UMemoryConsciousnessIntegration::RemoveFromWorkingMemory(EConsciousnessStre
 }
 
 TArray<FConsciousnessWorkingMemorySlot> UMemoryConsciousnessIntegration::GetWorkingMemory(
-    EConsciousnessStream Stream) const
+    EAwarenessStream Stream) const
 {
     if (const TArray<FConsciousnessWorkingMemorySlot>* WM = StreamWorkingMemory.Find(Stream))
     {
@@ -258,7 +258,7 @@ TArray<FConsciousnessWorkingMemorySlot> UMemoryConsciousnessIntegration::GetWork
     return TArray<FConsciousnessWorkingMemorySlot>();
 }
 
-void UMemoryConsciousnessIntegration::ClearWorkingMemory(EConsciousnessStream Stream)
+void UMemoryConsciousnessIntegration::ClearWorkingMemory(EAwarenessStream Stream)
 {
     TArray<FConsciousnessWorkingMemorySlot>* WM = StreamWorkingMemory.Find(Stream);
     if (WM)
@@ -268,7 +268,7 @@ void UMemoryConsciousnessIntegration::ClearWorkingMemory(EConsciousnessStream St
     }
 }
 
-void UMemoryConsciousnessIntegration::UpdateWorkingMemoryAttention(EConsciousnessStream Stream,
+void UMemoryConsciousnessIntegration::UpdateWorkingMemoryAttention(EAwarenessStream Stream,
                                                                     int64 NodeID, float Weight)
 {
     TArray<FConsciousnessWorkingMemorySlot>* WM = StreamWorkingMemory.Find(Stream);
@@ -315,7 +315,7 @@ void UMemoryConsciousnessIntegration::UpdateWorkingMemoryDecay(float DeltaTime)
 // ========================================
 
 FMemoryGuidedAttention UMemoryConsciousnessIntegration::ComputeMemoryGuidedAttention(
-    EConsciousnessStream Stream)
+    EAwarenessStream Stream)
 {
     FMemoryGuidedAttention Attention;
 
@@ -415,13 +415,13 @@ FMemoryGuidedAttention UMemoryConsciousnessIntegration::ComputeMemoryGuidedAtten
     return Attention;
 }
 
-TArray<float> UMemoryConsciousnessIntegration::GetCombinedAttentionVector(EConsciousnessStream Stream)
+TArray<float> UMemoryConsciousnessIntegration::GetCombinedAttentionVector(EAwarenessStream Stream)
 {
     FMemoryGuidedAttention Attention = ComputeMemoryGuidedAttention(Stream);
     return Attention.CombinedAttention;
 }
 
-TArray<float> UMemoryConsciousnessIntegration::ModulateWithMemoryAttention(EConsciousnessStream Stream,
+TArray<float> UMemoryConsciousnessIntegration::ModulateWithMemoryAttention(EAwarenessStream Stream,
                                                                             const TArray<float>& Perception)
 {
     TArray<float> Modulated = Perception;
@@ -444,7 +444,7 @@ TArray<float> UMemoryConsciousnessIntegration::ModulateWithMemoryAttention(ECons
 // CONSCIOUSNESS-DRIVEN ENCODING IMPLEMENTATION
 // ========================================
 
-int64 UMemoryConsciousnessIntegration::EncodeConsciousnessState(EConsciousnessStream Stream,
+int64 UMemoryConsciousnessIntegration::EncodeConsciousnessState(EAwarenessStream Stream,
                                                                   const FString& Label,
                                                                   const TArray<float>& StateEmbedding,
                                                                   float AttentionalWeight)
@@ -541,7 +541,7 @@ int64 UMemoryConsciousnessIntegration::EncodePerceptualExperience(const FPercept
     // Encode with awareness levels as attention
     float Attention = (State.AwarenessOfAction + State.AwarenessOfReflection) / 2.0f;
 
-    int64 NodeID = EncodeConsciousnessState(EConsciousnessStream::Perceiving, Label, Embedding, Attention);
+    int64 NodeID = EncodeConsciousnessState(EAwarenessStream::Perceiving, Label, Embedding, Attention);
 
     // Add emotional valence as property
     if (NodeID > 0 && FMath::Abs(EmotionalValence) > 0.1f)
@@ -585,7 +585,7 @@ int64 UMemoryConsciousnessIntegration::EncodeActionSequence(const FActionState& 
         // Record event
         FConsciousnessMemoryEvent Event;
         Event.AccessMode = EMemoryAccessMode::ActionRetrieval;
-        Event.SourceStream = EConsciousnessStream::Acting;
+        Event.SourceStream = EAwarenessStream::Acting;
         Event.AffectedNodes.Add(NodeID);
         Event.CycleStep = CurrentCycleStep;
         Event.Timestamp = AccumulatedTime;
@@ -641,7 +641,7 @@ int64 UMemoryConsciousnessIntegration::EncodeReflectiveInsight(const FReflective
 
     float Attention = (State.AwarenessOfPerception + State.AwarenessOfAction) / 2.0f;
 
-    return EncodeConsciousnessState(EConsciousnessStream::Reflecting, Label, Embedding, Attention);
+    return EncodeConsciousnessState(EAwarenessStream::Reflecting, Label, Embedding, Attention);
 }
 
 // ========================================
@@ -649,9 +649,9 @@ int64 UMemoryConsciousnessIntegration::EncodeReflectiveInsight(const FReflective
 // ========================================
 
 int64 UMemoryConsciousnessIntegration::CreateCrossStreamAssociation(int64 NodeA,
-                                                                      EConsciousnessStream StreamA,
+                                                                      EAwarenessStream StreamA,
                                                                       int64 NodeB,
-                                                                      EConsciousnessStream StreamB,
+                                                                      EAwarenessStream StreamB,
                                                                       float AssociationStrength)
 {
     if (!MemorySystem || NodeA == NodeB)
@@ -834,7 +834,7 @@ TArray<int64> UMemoryConsciousnessIntegration::RetrieveActionPatterns(
 // COGNITIVE CYCLE INTEGRATION IMPLEMENTATION
 // ========================================
 
-void UMemoryConsciousnessIntegration::ProcessCycleStep(int32 CycleStep, EConsciousnessStream ActiveStream)
+void UMemoryConsciousnessIntegration::ProcessCycleStep(int32 CycleStep, EAwarenessStream ActiveStream)
 {
     if (!MemorySystem || !ConsciousnessSystem)
     {
@@ -845,13 +845,13 @@ void UMemoryConsciousnessIntegration::ProcessCycleStep(int32 CycleStep, EConscio
     EMemoryAccessMode Mode;
     switch (ActiveStream)
     {
-    case EConsciousnessStream::Perceiving:
+    case EAwarenessStream::Perceiving:
         Mode = EMemoryAccessMode::PerceptualEncode;
         break;
-    case EConsciousnessStream::Acting:
+    case EAwarenessStream::Acting:
         Mode = EMemoryAccessMode::ActionRetrieval;
         break;
-    case EConsciousnessStream::Reflecting:
+    case EAwarenessStream::Reflecting:
         Mode = EMemoryAccessMode::ReflectiveConsolidate;
         break;
     default:
@@ -877,7 +877,7 @@ void UMemoryConsciousnessIntegration::ProcessCycleStep(int32 CycleStep, EConscio
             TArray<int64> GoalRelevant = RetrieveGoalRelevantMemories(3);
             for (int64 NodeID : GoalRelevant)
             {
-                LoadToWorkingMemory(EConsciousnessStream::Reflecting, NodeID);
+                LoadToWorkingMemory(EAwarenessStream::Reflecting, NodeID);
             }
         }
         break;
@@ -889,25 +889,25 @@ void UMemoryConsciousnessIntegration::ProcessCycleStep(int32 CycleStep, EConscio
         {
             // Associate active working memory items across streams
             const TArray<FConsciousnessWorkingMemorySlot>* PerceivingWM =
-                StreamWorkingMemory.Find(EConsciousnessStream::Perceiving);
+                StreamWorkingMemory.Find(EAwarenessStream::Perceiving);
             const TArray<FConsciousnessWorkingMemorySlot>* ActingWM =
-                StreamWorkingMemory.Find(EConsciousnessStream::Acting);
+                StreamWorkingMemory.Find(EAwarenessStream::Acting);
             const TArray<FConsciousnessWorkingMemorySlot>* ReflectingWM =
-                StreamWorkingMemory.Find(EConsciousnessStream::Reflecting);
+                StreamWorkingMemory.Find(EAwarenessStream::Reflecting);
 
             if (PerceivingWM && ActingWM && PerceivingWM->Num() > 0 && ActingWM->Num() > 0)
             {
                 CreateCrossStreamAssociation(
-                    (*PerceivingWM)[0].NodeID, EConsciousnessStream::Perceiving,
-                    (*ActingWM)[0].NodeID, EConsciousnessStream::Acting,
+                    (*PerceivingWM)[0].NodeID, EAwarenessStream::Perceiving,
+                    (*ActingWM)[0].NodeID, EAwarenessStream::Acting,
                     0.5f);
             }
 
             if (ActingWM && ReflectingWM && ActingWM->Num() > 0 && ReflectingWM->Num() > 0)
             {
                 CreateCrossStreamAssociation(
-                    (*ActingWM)[0].NodeID, EConsciousnessStream::Acting,
-                    (*ReflectingWM)[0].NodeID, EConsciousnessStream::Reflecting,
+                    (*ActingWM)[0].NodeID, EAwarenessStream::Acting,
+                    (*ReflectingWM)[0].NodeID, EAwarenessStream::Reflecting,
                     0.5f);
             }
         }
@@ -940,13 +940,13 @@ void UMemoryConsciousnessIntegration::HandleTriadicSynchronization(int32 SyncPoi
 
             switch (Pair.Key)
             {
-            case EConsciousnessStream::Perceiving:
+            case EAwarenessStream::Perceiving:
                 Roles.Add(TEXT("Perceiving"));
                 break;
-            case EConsciousnessStream::Acting:
+            case EAwarenessStream::Acting:
                 Roles.Add(TEXT("Acting"));
                 break;
-            case EConsciousnessStream::Reflecting:
+            case EAwarenessStream::Reflecting:
                 Roles.Add(TEXT("Reflecting"));
                 break;
             }
@@ -1007,7 +1007,7 @@ void UMemoryConsciousnessIntegration::ProcessPerceivingStream(float DeltaTime)
         PerceptualCue[i] = 1.0f;
     }
 
-    UpdateRetrievalCue(EConsciousnessStream::Perceiving, PerceptualCue);
+    UpdateRetrievalCue(EAwarenessStream::Perceiving, PerceptualCue);
 }
 
 void UMemoryConsciousnessIntegration::ProcessActingStream(float DeltaTime)
@@ -1021,13 +1021,13 @@ void UMemoryConsciousnessIntegration::ProcessActingStream(float DeltaTime)
     const FSharedConsciousnessState& State = ConsciousnessSystem->SharedState;
 
     // For acting stream, retrieve relevant procedural memories
-    FStreamMemoryBinding* Binding = StreamBindings.Find(EConsciousnessStream::Acting);
+    FStreamMemoryBinding* Binding = StreamBindings.Find(EAwarenessStream::Acting);
     if (Binding && Binding->RetrievalCue.Num() > 0)
     {
         TArray<int64> ActionPatterns = RetrieveActionPatterns(Binding->RetrievalCue, 3);
         for (int64 NodeID : ActionPatterns)
         {
-            LoadToWorkingMemory(EConsciousnessStream::Acting, NodeID);
+            LoadToWorkingMemory(EAwarenessStream::Acting, NodeID);
         }
     }
 }
@@ -1064,7 +1064,7 @@ void UMemoryConsciousnessIntegration::RecordEvent(const FConsciousnessMemoryEven
     }
 }
 
-TArray<float> UMemoryConsciousnessIntegration::ComputeStreamEmbedding(EConsciousnessStream Stream) const
+TArray<float> UMemoryConsciousnessIntegration::ComputeStreamEmbedding(EAwarenessStream Stream) const
 {
     TArray<float> Embedding;
 
@@ -1080,15 +1080,15 @@ TArray<float> UMemoryConsciousnessIntegration::ComputeStreamEmbedding(EConscious
     return StreamState.ReservoirState.ActivationState;
 }
 
-EMemoryNodeType UMemoryConsciousnessIntegration::GetNodeTypeForStream(EConsciousnessStream Stream) const
+EMemoryNodeType UMemoryConsciousnessIntegration::GetNodeTypeForStream(EAwarenessStream Stream) const
 {
     switch (Stream)
     {
-    case EConsciousnessStream::Perceiving:
+    case EAwarenessStream::Perceiving:
         return EMemoryNodeType::Percept;
-    case EConsciousnessStream::Acting:
+    case EAwarenessStream::Acting:
         return EMemoryNodeType::Skill;
-    case EConsciousnessStream::Reflecting:
+    case EAwarenessStream::Reflecting:
         return EMemoryNodeType::Concept;
     default:
         return EMemoryNodeType::Episode;
@@ -1096,29 +1096,29 @@ EMemoryNodeType UMemoryConsciousnessIntegration::GetNodeTypeForStream(EConscious
 }
 
 ESemanticRelation UMemoryConsciousnessIntegration::GetRelationForStreamPair(
-    EConsciousnessStream StreamA, EConsciousnessStream StreamB) const
+    EAwarenessStream StreamA, EAwarenessStream StreamB) const
 {
-    if (StreamA == EConsciousnessStream::Perceiving && StreamB == EConsciousnessStream::Acting)
+    if (StreamA == EAwarenessStream::Perceiving && StreamB == EAwarenessStream::Acting)
     {
         return ESemanticRelation::TRIGGERS;
     }
-    else if (StreamA == EConsciousnessStream::Acting && StreamB == EConsciousnessStream::Perceiving)
+    else if (StreamA == EAwarenessStream::Acting && StreamB == EAwarenessStream::Perceiving)
     {
         return ESemanticRelation::RESULTS_IN;
     }
-    else if (StreamA == EConsciousnessStream::Acting && StreamB == EConsciousnessStream::Reflecting)
+    else if (StreamA == EAwarenessStream::Acting && StreamB == EAwarenessStream::Reflecting)
     {
         return ESemanticRelation::DERIVED_FROM;
     }
-    else if (StreamA == EConsciousnessStream::Reflecting && StreamB == EConsciousnessStream::Acting)
+    else if (StreamA == EAwarenessStream::Reflecting && StreamB == EAwarenessStream::Acting)
     {
         return ESemanticRelation::GUIDES;
     }
-    else if (StreamA == EConsciousnessStream::Perceiving && StreamB == EConsciousnessStream::Reflecting)
+    else if (StreamA == EAwarenessStream::Perceiving && StreamB == EAwarenessStream::Reflecting)
     {
         return ESemanticRelation::INFORMS;
     }
-    else if (StreamA == EConsciousnessStream::Reflecting && StreamB == EConsciousnessStream::Perceiving)
+    else if (StreamA == EAwarenessStream::Reflecting && StreamB == EAwarenessStream::Perceiving)
     {
         return ESemanticRelation::PREDICTS;
     }
@@ -1143,7 +1143,7 @@ int32 UMemoryConsciousnessIntegration::GetTotalActiveBindings() const
 }
 
 TArray<FConsciousnessMemoryEvent> UMemoryConsciousnessIntegration::GetRecentEvents(
-    EConsciousnessStream Stream, int32 Count) const
+    EAwarenessStream Stream, int32 Count) const
 {
     TArray<FConsciousnessMemoryEvent> Result;
 

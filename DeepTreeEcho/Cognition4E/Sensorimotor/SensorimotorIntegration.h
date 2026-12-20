@@ -451,7 +451,7 @@ struct FDetectedAffordance
  * Body Schema - Internal model of body capabilities
  */
 USTRUCT(BlueprintType)
-struct FBodySchema
+struct FSensorimotorBodySchema
 {
     GENERATED_BODY()
 
@@ -556,7 +556,7 @@ struct F4EEmbodimentState
     float EmbodiedLevel = 0.5f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
-    FBodySchema BodySchema;
+    FSensorimotorBodySchema BodySchema;
 
     // Embedded: Environmental coupling
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
@@ -606,7 +606,7 @@ struct FSensorimotorState
 
     /** Current body schema */
     UPROPERTY(BlueprintReadWrite)
-    FBodySchema BodySchema;
+    FSensorimotorBodySchema BodySchema;
 
     /** Detected affordances */
     UPROPERTY(BlueprintReadWrite)
@@ -1010,7 +1010,7 @@ public:
 
     /** Get current body schema (legacy) */
     UFUNCTION(BlueprintPure, Category = "Body Schema")
-    FBodySchema GetBodySchema() const;
+    FSensorimotorBodySchema GetBodySchema() const;
 
     /** Set limb transform (legacy) */
     UFUNCTION(BlueprintCallable, Category = "Body Schema")

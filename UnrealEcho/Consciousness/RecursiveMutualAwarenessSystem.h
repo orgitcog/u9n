@@ -19,7 +19,7 @@
  * Consciousness Stream Type
  */
 UENUM(BlueprintType)
-enum class EConsciousnessStream : uint8
+enum class EAwarenessStream : uint8
 {
     /** Stream 1: Perceiving - Observes and senses */
     Perceiving UMETA(DisplayName = "Perceiving (Stream 1)"),
@@ -262,7 +262,7 @@ enum class EFeedbackChannel : uint8
  * Implements triadic consciousness with recursive self-observation
  */
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
-class UNREALECHO_API URecursiveMutualAwarenessSystem : public UActorComponent
+class DEEPTREEECHO_API URecursiveMutualAwarenessSystem : public UActorComponent
 {
     GENERATED_BODY()
 
@@ -371,5 +371,5 @@ private:
     void ProcessTriadicSynchronization();
 
     /** Compute awareness between streams */
-    float ComputeAwarenessBetweenStreams(EConsciousnessStream Source, EConsciousnessStream Target) const;
+    float ComputeAwarenessBetweenStreams(EAwarenessStream Source, EAwarenessStream Target) const;
 };

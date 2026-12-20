@@ -41,7 +41,7 @@ enum class EMemoryType : uint8
  * Represents a concept, event, or memory in the hypergraph
  */
 USTRUCT(BlueprintType)
-struct FHypergraphNode
+struct FCognitiveHypergraphNode
 {
     GENERATED_BODY()
 
@@ -83,7 +83,7 @@ struct FHypergraphNode
  * Represents a relationship between nodes
  */
 USTRUCT(BlueprintType)
-struct FHypergraphEdge
+struct FCognitiveHypergraphEdge
 {
     GENERATED_BODY()
 
@@ -185,7 +185,7 @@ struct FMembraneContext
  * Implements the full cognitive architecture
  */
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
-class UNREALECHO_API UDeepTreeEchoCognitiveCore : public UActorComponent
+class DEEPTREEECHO_API UDeepTreeEchoCognitiveCore : public UActorComponent
 {
     GENERATED_BODY()
 
@@ -220,11 +220,11 @@ public:
 
     /** All nodes in the hypergraph */
     UPROPERTY(BlueprintReadOnly, Category = "Cognitive|Memory")
-    TMap<FString, FHypergraphNode> HypergraphNodes;
+    TMap<FString, FCognitiveHypergraphNode> HypergraphNodes;
 
     /** All edges in the hypergraph */
     UPROPERTY(BlueprintReadOnly, Category = "Cognitive|Memory")
-    TMap<FString, FHypergraphEdge> HypergraphEdges;
+    TMap<FString, FCognitiveHypergraphEdge> HypergraphEdges;
 
     /** Detected patterns */
     UPROPERTY(BlueprintReadOnly, Category = "Cognitive|Memory")
@@ -260,15 +260,15 @@ public:
 
     /** Get node by ID */
     UFUNCTION(BlueprintCallable, Category = "Cognitive|Memory")
-    FHypergraphNode GetNode(const FString& NodeID) const;
+    FCognitiveHypergraphNode GetNode(const FString& NodeID) const;
 
     /** Search nodes by content */
     UFUNCTION(BlueprintCallable, Category = "Cognitive|Memory")
-    TArray<FHypergraphNode> SearchNodes(const FString& Query, EMemoryType MemoryType) const;
+    TArray<FCognitiveHypergraphNode> SearchNodes(const FString& Query, EMemoryType MemoryType) const;
 
     /** Get most activated nodes */
     UFUNCTION(BlueprintCallable, Category = "Cognitive|Memory")
-    TArray<FHypergraphNode> GetMostActivatedNodes(int32 Count = 10) const;
+    TArray<FCognitiveHypergraphNode> GetMostActivatedNodes(int32 Count = 10) const;
 
     // ========================================
     // PUBLIC API - ECHO PROPAGATION
