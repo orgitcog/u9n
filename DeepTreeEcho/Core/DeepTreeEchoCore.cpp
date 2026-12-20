@@ -719,6 +719,16 @@ void UDeepTreeEchoCore::UpdateBodySchemaSync()
     }
 }
 
+void UDeepTreeEchoCore::ReceiveReward(float Reward)
+{
+    if (!AutonomyLoop || !AutonomyLoop->IsInitialized())
+    {
+        return;
+    }
+
+    AutonomyLoop->ReceiveReward(Reward);
+}
+
 void UDeepTreeEchoCore::TickAutonomyPipeline(float DeltaTime)
 {
     if (!bEnableAutonomyPipeline || !AutonomyLoop || !AutonomyLoop->IsInitialized())

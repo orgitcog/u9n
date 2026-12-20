@@ -36,6 +36,31 @@ Deep Tree Echo is a large cognitive-architecture codebase: about 270K lines unde
   - But 31 of the 43 `DeepTreeEcho/Testing/UnitTests` files include no production code: they define their own classes or include only a `*Mock.h`.
   - The E2E pipeline tests use mock perception, memory, reasoning and action classes.
 
+## Update: learning loop fix (same PR)
+
+The scores below describe `e5483c7`. The PR that adds this evaluation also closes the readout's learning loop:
+
+- **The readout can now learn while running.** `FCognitiveReadoutNode` gained:
+  - partial-output RLS updates (`UpdateOnlineRows`)
+  - a reward-modulated update (`UpdateFromReward`, node perturbation)
+  - a cap on the RLS matrix P. Without it, P grew from 10³ to 4.9×10¹¹ in 20,000 steps on an unexciting input, and would overflow in a long session.
+- **The pipeline credits its own outputs.** `FAutonomyPipeline` remembers the state behind each output and exposes `TrainReadout` (supervised) and `ReceiveReward`:
+  - Rewards train the emotion outputs to anticipate the appraisal that follows a state (a learned somatic marker).
+  - Rewards also train the action outputs, but only when `ActionExplorationStd > 0`. It is off by default.
+- **Three callers now train it:**
+  - `UDeepTreeEchoCore::ReceiveReward`, a new Blueprint-callable entry point
+  - `DTEAvatarAgent::ReceiveReward`, whose learning block was empty
+  - `FEmbodiedAutonomyPipeline::RecordDemonstration`, which now also trains the live readout
+- **Tests:** 7 new tests run against the production readout header, not a mock (`CognitiveReadoutLearningTests.cpp`).
+  - RLS learns a linear target to under 0.1% of the initial error.
+  - Reward-only learning reaches under 5% of the initial policy error.
+  - P stays bounded.
+
+**What this does not change:**
+- Nothing in the game yet calls `ReceiveReward` or records demonstrations, so the running agent still has no teacher signal.
+- Auto-RL's weights are still not applied. As wired, it could not learn anyway: it receives the action before exploration noise is added.
+- The pipeline itself still cannot be compiled outside Unreal, so only the readout's learning rules are tested directly. The pipeline wiring was checked only by compiling it against stub headers.
+
 ## Scoring rubric
 
 Each capability gets two scores: one for the **component** in isolation and one for its use **in the live system**, meaning compiled into an Unreal module and called from the running loop.
@@ -113,7 +138,7 @@ The architecture's names (12-step cycle, 4E cognition, active inference, autogno
 ## Highest-value next steps
 
 1. **Make the Unreal build compile and link,** and add a UBT build to CI. Either compile the subsystems `DeepTreeEchoCore` calls (reservoir, memory, cycle manager) or remove those calls.
-2. **Close the learning loop.** Give the live `CognitiveReadoutNode` a target signal and call `UpdateOnline` each tick, so the readout, emotion and feedback paths carry non-zero, learned values.
+2. **Feed the learning loop.** The readout can now learn (see the update above). Next, call `UDeepTreeEchoCore::ReceiveReward` from game events, and enable `ActionExplorationStd` for the actions that should learn from reward.
 3. **Point tests at production code.** Replace test-local mock classes with the real headers, as `CognitiveActionArbiterTests.cpp` already does.
 4. **Wire OpenCogEcho into a module.** Use it for at least one real decision in the loop; today it is standalone.
 5. **Add task-level evaluations of the agent,** not just its components: a fixed game scenario with a score, measured over repeated runs and compared with a scripted baseline. Re-run this rubric afterwards.

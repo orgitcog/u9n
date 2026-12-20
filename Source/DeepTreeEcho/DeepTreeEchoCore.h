@@ -366,6 +366,14 @@ public:
     UFUNCTION(BlueprintCallable, Category = "DeepTreeEcho")
     void SetCognitiveMode(ECognitiveMode NewMode);
 
+    /**
+     * Reward the autonomy pipeline for its most recent output. The readout
+     * learns from it: emotion outputs learn to anticipate the appraisal, and
+     * action outputs learn when exploration is enabled in the pipeline config.
+     */
+    UFUNCTION(BlueprintCallable, Category = "DeepTreeEcho|Learning")
+    void ReceiveReward(float Reward);
+
     // ========================================
     // PUBLIC API - 4E COGNITION
     // ========================================
