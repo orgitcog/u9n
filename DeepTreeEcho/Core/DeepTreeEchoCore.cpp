@@ -684,7 +684,7 @@ void UDeepTreeEchoCore::UpdateMemoryIntegration()
         TArray<TArray<float>> PatternEmbeddings;
         for (const FTemporalPattern& Pattern : Patterns)
         {
-            PatternEmbeddings.Add(Pattern.PatternEmbedding);
+            PatternEmbeddings.Add(Pattern.Signature);
         }
         if (PatternEmbeddings.Num() > 0)
         {

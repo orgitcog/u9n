@@ -68,7 +68,6 @@ public class DeepTreeEcho : ModuleRules
 		bEnableExceptions = true;
 		bUseUnity = false;
 
-		PublicDefinitions.Add("DEEPTREEECHO_API=");
 		PublicDefinitions.Add("EIGEN_MPL2_ONLY");
 	}
 }

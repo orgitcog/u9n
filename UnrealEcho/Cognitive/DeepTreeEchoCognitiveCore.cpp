@@ -79,7 +79,7 @@ FString UDeepTreeEchoCognitiveCore::AddNode(const FString& Content, EMemoryType 
 {
     FString NewNodeID = GenerateNodeID();
 
-    FHypergraphNode NewNode;
+    FCognitiveHypergraphNode NewNode;
     NewNode.NodeID = NewNodeID;
     NewNode.Content = Content;
     NewNode.MemoryType = MemoryType;
@@ -119,7 +119,7 @@ FString UDeepTreeEchoCognitiveCore::AddEdge(const TArray<FString>& SourceNodeIDs
 
     FString NewEdgeID = GenerateEdgeID();
 
-    FHypergraphEdge NewEdge;
+    FCognitiveHypergraphEdge NewEdge;
     NewEdge.EdgeID = NewEdgeID;
     NewEdge.SourceNodeIDs = SourceNodeIDs;
     NewEdge.TargetNodeIDs = TargetNodeIDs;
@@ -137,7 +137,7 @@ FString UDeepTreeEchoCognitiveCore::AddEdge(const TArray<FString>& SourceNodeIDs
 
 void UDeepTreeEchoCognitiveCore::ActivateNode(const FString& NodeID, float ActivationLevel)
 {
-    if (FHypergraphNode* Node = HypergraphNodes.Find(NodeID))
+    if (FCognitiveHypergraphNode* Node = HypergraphNodes.Find(NodeID))
     {
         // Set activation (clamped to 0-1)
         Node->Activation = FMath::Clamp(ActivationLevel, 0.0f, 1.0f);
@@ -155,24 +155,24 @@ void UDeepTreeEchoCognitiveCore::ActivateNode(const FString& NodeID, float Activ
     }
 }
 
-FHypergraphNode UDeepTreeEchoCognitiveCore::GetNode(const FString& NodeID) const
+FCognitiveHypergraphNode UDeepTreeEchoCognitiveCore::GetNode(const FString& NodeID) const
 {
-    if (const FHypergraphNode* Node = HypergraphNodes.Find(NodeID))
+    if (const FCognitiveHypergraphNode* Node = HypergraphNodes.Find(NodeID))
     {
         return *Node;
     }
-    return FHypergraphNode();
+    return FCognitiveHypergraphNode();
 }
 
-TArray<FHypergraphNode> UDeepTreeEchoCognitiveCore::SearchNodes(const FString& Query, EMemoryType MemoryType) const
+TArray<FCognitiveHypergraphNode> UDeepTreeEchoCognitiveCore::SearchNodes(const FString& Query, EMemoryType MemoryType) const
 {
-    TArray<FHypergraphNode> Results;
+    TArray<FCognitiveHypergraphNode> Results;
 
     FString LowerQuery = Query.ToLower();
 
     for (const auto& Pair : HypergraphNodes)
     {
-        const FHypergraphNode& Node = Pair.Value;
+        const FCognitiveHypergraphNode& Node = Pair.Value;
 
         // Filter by memory type if specified (Declarative is default/any)
         bool bTypeMatches = (Node.MemoryType == MemoryType);
@@ -187,16 +187,16 @@ TArray<FHypergraphNode> UDeepTreeEchoCognitiveCore::SearchNodes(const FString& Q
     }
 
     // Sort by activation level (highest first)
-    Results.Sort([](const FHypergraphNode& A, const FHypergraphNode& B) {
+    Results.Sort([](const FCognitiveHypergraphNode& A, const FCognitiveHypergraphNode& B) {
         return A.Activation > B.Activation;
     });
 
     return Results;
 }
 
-TArray<FHypergraphNode> UDeepTreeEchoCognitiveCore::GetMostActivatedNodes(int32 Count) const
+TArray<FCognitiveHypergraphNode> UDeepTreeEchoCognitiveCore::GetMostActivatedNodes(int32 Count) const
 {
-    TArray<FHypergraphNode> AllNodes;
+    TArray<FCognitiveHypergraphNode> AllNodes;
 
     // Collect all nodes
     for (const auto& Pair : HypergraphNodes)
@@ -205,12 +205,12 @@ TArray<FHypergraphNode> UDeepTreeEchoCognitiveCore::GetMostActivatedNodes(int32 
     }
 
     // Sort by activation (highest first)
-    AllNodes.Sort([](const FHypergraphNode& A, const FHypergraphNode& B) {
+    AllNodes.Sort([](const FCognitiveHypergraphNode& A, const FCognitiveHypergraphNode& B) {
         return A.Activation > B.Activation;
     });
 
     // Return top N
-    TArray<FHypergraphNode> TopNodes;
+    TArray<FCognitiveHypergraphNode> TopNodes;
     int32 NumToReturn = FMath::Min(Count, AllNodes.Num());
     for (int32 i = 0; i < NumToReturn; i++)
     {
@@ -238,13 +238,13 @@ void UDeepTreeEchoCognitiveCore::PropagateActivation()
     // Spread activation along edges
     for (const auto& EdgePair : HypergraphEdges)
     {
-        const FHypergraphEdge& Edge = EdgePair.Value;
+        const FCognitiveHypergraphEdge& Edge = EdgePair.Value;
 
         // Calculate source activation (average of source nodes)
         float SourceActivation = 0.0f;
         for (const FString& SourceID : Edge.SourceNodeIDs)
         {
-            if (const FHypergraphNode* SourceNode = HypergraphNodes.Find(SourceID))
+            if (const FCognitiveHypergraphNode* SourceNode = HypergraphNodes.Find(SourceID))
             {
                 SourceActivation += SourceNode->Activation;
             }
@@ -268,7 +268,7 @@ void UDeepTreeEchoCognitiveCore::PropagateActivation()
             }
 
             // Update edge activation
-            if (FHypergraphEdge* MutableEdge = HypergraphEdges.Find(EdgePair.Key))
+            if (FCognitiveHypergraphEdge* MutableEdge = HypergraphEdges.Find(EdgePair.Key))
             {
                 MutableEdge->Activation = SourceActivation;
             }
@@ -278,7 +278,7 @@ void UDeepTreeEchoCognitiveCore::PropagateActivation()
     // Apply new activations
     for (const auto& Pair : NewActivations)
     {
-        if (FHypergraphNode* Node = HypergraphNodes.Find(Pair.Key))
+        if (FCognitiveHypergraphNode* Node = HypergraphNodes.Find(Pair.Key))
         {
             Node->Activation = Pair.Value;
         }
@@ -329,7 +329,7 @@ TArray<FEchoPropagationPattern> UDeepTreeEchoCognitiveCore::DetectPatterns()
                 continue;
             }
 
-            if (const FHypergraphNode* Node = HypergraphNodes.Find(CurrentID))
+            if (const FCognitiveHypergraphNode* Node = HypergraphNodes.Find(CurrentID))
             {
                 if (Node->Activation >= PatternRecognitionThreshold)
                 {
@@ -361,7 +361,7 @@ TArray<FEchoPropagationPattern> UDeepTreeEchoCognitiveCore::DetectPatterns()
             float TotalActivation = 0.0f;
             for (const FString& NodeID : Cluster)
             {
-                if (const FHypergraphNode* Node = HypergraphNodes.Find(NodeID))
+                if (const FCognitiveHypergraphNode* Node = HypergraphNodes.Find(NodeID))
                 {
                     TotalActivation += Node->Activation;
                 }
@@ -372,7 +372,7 @@ TArray<FEchoPropagationPattern> UDeepTreeEchoCognitiveCore::DetectPatterns()
             TArray<FString> NodeContents;
             for (const FString& NodeID : Cluster)
             {
-                if (const FHypergraphNode* Node = HypergraphNodes.Find(NodeID))
+                if (const FCognitiveHypergraphNode* Node = HypergraphNodes.Find(NodeID))
                 {
                     NodeContents.Add(Node->Content);
                 }
@@ -562,13 +562,13 @@ void UDeepTreeEchoCognitiveCore::DecayActivations(float DeltaTime)
 
     for (auto& Pair : HypergraphNodes)
     {
-        FHypergraphNode& Node = Pair.Value;
+        FCognitiveHypergraphNode& Node = Pair.Value;
         Node.Activation = FMath::Max(0.0f, Node.Activation - DecayAmount);
     }
 
     for (auto& Pair : HypergraphEdges)
     {
-        FHypergraphEdge& Edge = Pair.Value;
+        FCognitiveHypergraphEdge& Edge = Pair.Value;
         Edge.Activation = FMath::Max(0.0f, Edge.Activation - DecayAmount);
     }
 }
@@ -585,7 +585,7 @@ TArray<FString> UDeepTreeEchoCognitiveCore::FindConnectedNodes(const FString& No
 
     for (const auto& EdgePair : HypergraphEdges)
     {
-        const FHypergraphEdge& Edge = EdgePair.Value;
+        const FCognitiveHypergraphEdge& Edge = EdgePair.Value;
 
         // Check if NodeID is in source nodes
         if (Edge.SourceNodeIDs.Contains(NodeID))

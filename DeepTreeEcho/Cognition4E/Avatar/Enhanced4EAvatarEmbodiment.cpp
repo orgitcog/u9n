@@ -253,7 +253,7 @@ void UEnhanced4EAvatarEmbodiment::UpdateExpressionFromSomaticMarkers()
     }
     
     // Get active somatic markers
-    const TArray<FSomaticMarker>& Markers = EmbodiedCognition->ActiveSomaticMarkers;
+    const TArray<FEmbodiedSomaticMarker>& Markers = EmbodiedCognition->ActiveSomaticMarkers;
     
     if (Markers.Num() == 0)
     {
@@ -265,7 +265,7 @@ void UEnhanced4EAvatarEmbodiment::UpdateExpressionFromSomaticMarkers()
     float TotalArousal = 0.0f;
     float TotalStrength = 0.0f;
     
-    for (const FSomaticMarker& Marker : Markers)
+    for (const FEmbodiedSomaticMarker& Marker : Markers)
     {
         TotalValence += Marker.Valence * Marker.Strength;
         TotalArousal += Marker.Arousal * Marker.Strength;

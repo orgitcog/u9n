@@ -43,7 +43,7 @@ struct FConsciousnessWorkingMemorySlot
 
     /** Source consciousness stream */
     UPROPERTY(BlueprintReadWrite)
-    EConsciousnessStream SourceStream = EConsciousnessStream::Perceiving;
+    EAwarenessStream SourceStream = EAwarenessStream::Perceiving;
 
     /** Current activation level */
     UPROPERTY(BlueprintReadWrite)
@@ -72,7 +72,7 @@ struct FStreamMemoryBinding
 
     /** Stream type */
     UPROPERTY(BlueprintReadWrite)
-    EConsciousnessStream StreamType = EConsciousnessStream::Perceiving;
+    EAwarenessStream StreamType = EAwarenessStream::Perceiving;
 
     /** Active memory nodes for this stream */
     UPROPERTY(BlueprintReadWrite)
@@ -134,7 +134,7 @@ struct FConsciousnessMemoryEvent
 
     /** Source stream */
     UPROPERTY(BlueprintReadWrite)
-    EConsciousnessStream SourceStream = EConsciousnessStream::Perceiving;
+    EAwarenessStream SourceStream = EAwarenessStream::Perceiving;
 
     /** Affected memory nodes */
     UPROPERTY(BlueprintReadWrite)
@@ -191,8 +191,8 @@ struct FMemoryConsciousnessConfig
 };
 
 // Delegate declarations
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnMemoryConscousnessEvent, const FConsciousnessMemoryEvent&, Event, EConsciousnessStream, Stream);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnWorkingMemoryUpdated, EConsciousnessStream, Stream);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnMemoryConscousnessEvent, const FConsciousnessMemoryEvent&, Event, EAwarenessStream, Stream);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnWorkingMemoryUpdated, EAwarenessStream, Stream);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCrossStreamAssociation, int64, NodeA, int64, NodeB);
 
 /**
@@ -254,19 +254,19 @@ public:
 
     /** Bind consciousness stream state to memory */
     UFUNCTION(BlueprintCallable, Category = "Memory|Binding")
-    void BindStreamToMemory(EConsciousnessStream Stream, const TArray<float>& StateEmbedding);
+    void BindStreamToMemory(EAwarenessStream Stream, const TArray<float>& StateEmbedding);
 
     /** Unbind stream from current memory context */
     UFUNCTION(BlueprintCallable, Category = "Memory|Binding")
-    void UnbindStream(EConsciousnessStream Stream);
+    void UnbindStream(EAwarenessStream Stream);
 
     /** Get current memory binding for stream */
     UFUNCTION(BlueprintPure, Category = "Memory|Binding")
-    FStreamMemoryBinding GetStreamBinding(EConsciousnessStream Stream) const;
+    FStreamMemoryBinding GetStreamBinding(EAwarenessStream Stream) const;
 
     /** Update stream retrieval cue */
     UFUNCTION(BlueprintCallable, Category = "Memory|Binding")
-    void UpdateRetrievalCue(EConsciousnessStream Stream, const TArray<float>& Cue);
+    void UpdateRetrievalCue(EAwarenessStream Stream, const TArray<float>& Cue);
 
     // ========================================
     // WORKING MEMORY API
@@ -274,23 +274,23 @@ public:
 
     /** Load memory node into stream's working memory */
     UFUNCTION(BlueprintCallable, Category = "Memory|WorkingMemory")
-    bool LoadToWorkingMemory(EConsciousnessStream Stream, int64 NodeID);
+    bool LoadToWorkingMemory(EAwarenessStream Stream, int64 NodeID);
 
     /** Remove from stream's working memory */
     UFUNCTION(BlueprintCallable, Category = "Memory|WorkingMemory")
-    void RemoveFromWorkingMemory(EConsciousnessStream Stream, int64 NodeID);
+    void RemoveFromWorkingMemory(EAwarenessStream Stream, int64 NodeID);
 
     /** Get working memory contents for stream */
     UFUNCTION(BlueprintPure, Category = "Memory|WorkingMemory")
-    TArray<FConsciousnessWorkingMemorySlot> GetWorkingMemory(EConsciousnessStream Stream) const;
+    TArray<FConsciousnessWorkingMemorySlot> GetWorkingMemory(EAwarenessStream Stream) const;
 
     /** Clear stream's working memory */
     UFUNCTION(BlueprintCallable, Category = "Memory|WorkingMemory")
-    void ClearWorkingMemory(EConsciousnessStream Stream);
+    void ClearWorkingMemory(EAwarenessStream Stream);
 
     /** Update attentional weights for working memory items */
     UFUNCTION(BlueprintCallable, Category = "Memory|WorkingMemory")
-    void UpdateWorkingMemoryAttention(EConsciousnessStream Stream, int64 NodeID, float Weight);
+    void UpdateWorkingMemoryAttention(EAwarenessStream Stream, int64 NodeID, float Weight);
 
     // ========================================
     // MEMORY-GUIDED ATTENTION API
@@ -298,15 +298,15 @@ public:
 
     /** Compute memory-guided attention for stream */
     UFUNCTION(BlueprintCallable, Category = "Memory|Attention")
-    FMemoryGuidedAttention ComputeMemoryGuidedAttention(EConsciousnessStream Stream);
+    FMemoryGuidedAttention ComputeMemoryGuidedAttention(EAwarenessStream Stream);
 
     /** Get combined attention weights from all memory types */
     UFUNCTION(BlueprintCallable, Category = "Memory|Attention")
-    TArray<float> GetCombinedAttentionVector(EConsciousnessStream Stream);
+    TArray<float> GetCombinedAttentionVector(EAwarenessStream Stream);
 
     /** Modulate perception with memory-based attention */
     UFUNCTION(BlueprintCallable, Category = "Memory|Attention")
-    TArray<float> ModulateWithMemoryAttention(EConsciousnessStream Stream, const TArray<float>& Perception);
+    TArray<float> ModulateWithMemoryAttention(EAwarenessStream Stream, const TArray<float>& Perception);
 
     // ========================================
     // CONSCIOUSNESS-DRIVEN ENCODING API
@@ -314,7 +314,7 @@ public:
 
     /** Encode current consciousness state to memory */
     UFUNCTION(BlueprintCallable, Category = "Memory|Encoding")
-    int64 EncodeConsciousnessState(EConsciousnessStream Stream, const FString& Label,
+    int64 EncodeConsciousnessState(EAwarenessStream Stream, const FString& Label,
                                     const TArray<float>& StateEmbedding, float AttentionalWeight);
 
     /** Encode perceptual state to episodic memory */
@@ -335,8 +335,8 @@ public:
 
     /** Create association between memories from different streams */
     UFUNCTION(BlueprintCallable, Category = "Memory|Association")
-    int64 CreateCrossStreamAssociation(int64 NodeA, EConsciousnessStream StreamA,
-                                        int64 NodeB, EConsciousnessStream StreamB,
+    int64 CreateCrossStreamAssociation(int64 NodeA, EAwarenessStream StreamA,
+                                        int64 NodeB, EAwarenessStream StreamB,
                                         float AssociationStrength = 0.5f);
 
     /** Find cross-stream associations for a node */
@@ -369,7 +369,7 @@ public:
 
     /** Process memory integration for current cycle step */
     UFUNCTION(BlueprintCallable, Category = "Memory|Cycle")
-    void ProcessCycleStep(int32 CycleStep, EConsciousnessStream ActiveStream);
+    void ProcessCycleStep(int32 CycleStep, EAwarenessStream ActiveStream);
 
     /** Handle triadic synchronization point */
     UFUNCTION(BlueprintCallable, Category = "Memory|Cycle")
@@ -389,7 +389,7 @@ public:
 
     /** Get memory access events for stream */
     UFUNCTION(BlueprintPure, Category = "Memory|Stats")
-    TArray<FConsciousnessMemoryEvent> GetRecentEvents(EConsciousnessStream Stream, int32 Count = 10) const;
+    TArray<FConsciousnessMemoryEvent> GetRecentEvents(EAwarenessStream Stream, int32 Count = 10) const;
 
 protected:
     // Component references
@@ -403,10 +403,10 @@ protected:
     UDeepTreeEchoReservoir* ReservoirComponent;
 
     // Stream bindings
-    TMap<EConsciousnessStream, FStreamMemoryBinding> StreamBindings;
+    TMap<EAwarenessStream, FStreamMemoryBinding> StreamBindings;
 
     // Working memory per stream
-    TMap<EConsciousnessStream, TArray<FConsciousnessWorkingMemorySlot>> StreamWorkingMemory;
+    TMap<EAwarenessStream, TArray<FConsciousnessWorkingMemorySlot>> StreamWorkingMemory;
 
     // Cross-stream associations (maps node pairs to edge IDs)
     TMap<int64, TArray<int64>> CrossStreamEdges;
@@ -429,7 +429,7 @@ protected:
     void ProcessActingStream(float DeltaTime);
     void ProcessReflectingStream(float DeltaTime);
     void RecordEvent(const FConsciousnessMemoryEvent& Event);
-    TArray<float> ComputeStreamEmbedding(EConsciousnessStream Stream) const;
-    EMemoryNodeType GetNodeTypeForStream(EConsciousnessStream Stream) const;
-    ESemanticRelation GetRelationForStreamPair(EConsciousnessStream StreamA, EConsciousnessStream StreamB) const;
+    TArray<float> ComputeStreamEmbedding(EAwarenessStream Stream) const;
+    EMemoryNodeType GetNodeTypeForStream(EAwarenessStream Stream) const;
+    ESemanticRelation GetRelationForStreamPair(EAwarenessStream StreamA, EAwarenessStream StreamB) const;
 };

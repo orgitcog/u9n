@@ -61,7 +61,7 @@ void UEpisodicMemorySystem::TickComponent(float DeltaTime, ELevelTick TickType, 
     // Integrate with cognitive cycle
     if (CognitiveCycleManager)
     {
-        int32 GlobalStep = CognitiveCycleManager->CycleState.GlobalStep;
+        int32 GlobalStep = CognitiveCycleManager->GetCycleState().GlobalStep;
         if (GlobalStep != LastProcessedStep)
         {
             EConsciousnessStream ActiveStream;

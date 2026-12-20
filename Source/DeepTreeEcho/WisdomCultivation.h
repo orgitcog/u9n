@@ -186,7 +186,7 @@ struct FSalienceLandscape
  * Affordance - Available action possibility
  */
 USTRUCT(BlueprintType)
-struct FAffordance
+struct FWisdomAffordance
 {
     GENERATED_BODY()
 
@@ -229,7 +229,7 @@ struct FAffordanceLandscape
 
     /** Available affordances */
     UPROPERTY(BlueprintReadWrite)
-    TArray<FAffordance> Affordances;
+    TArray<FWisdomAffordance> Affordances;
 
     /** Currently selected affordance */
     UPROPERTY(BlueprintReadWrite)
@@ -512,7 +512,7 @@ public:
 
     /** Get best affordance */
     UFUNCTION(BlueprintCallable, Category = "Wisdom|Affordance")
-    FAffordance GetBestAffordance() const;
+    FWisdomAffordance GetBestAffordance() const;
 
     /** Select affordance for action */
     UFUNCTION(BlueprintCallable, Category = "Wisdom|Affordance")

@@ -34,7 +34,7 @@ void UAXIOMActiveInference::TickComponent(float DeltaTime, ELevelTick TickType, 
     // Integrate with CognitiveCycleManager if available
     if (CognitiveCycleManager)
     {
-        int32 GlobalStep = CognitiveCycleManager->CycleState.GlobalStep;
+        int32 GlobalStep = CognitiveCycleManager->GetCycleState().GlobalStep;
         
         // Only process on step change
         if (GlobalStep != LastProcessedStep)

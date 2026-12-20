@@ -46,7 +46,7 @@ namespace DeepTreeEcho {
 // Static Member Definitions
 //=============================================================================
 
-constexpr std::array<ECognitiveStream, FEchobeatsThreadPoolManager::STEPS_PER_CYCLE> 
+constexpr std::array<EThreadPoolCognitiveStream, FEchobeatsThreadPoolManager::STEPS_PER_CYCLE> 
     FEchobeatsThreadPoolManager::StepStreamMap;
 
 constexpr std::array<ECognitivePhase, FEchobeatsThreadPoolManager::STEPS_PER_CYCLE> 
@@ -150,7 +150,7 @@ FEchobeatsThreadPoolManager::~FEchobeatsThreadPoolManager() {
 
 void FEchobeatsThreadPoolManager::InitializeWorkers() {
     for (int32_t streamIdx = 0; streamIdx < NUM_STREAMS; ++streamIdx) {
-        ECognitiveStream stream = static_cast<ECognitiveStream>(streamIdx);
+        EThreadPoolCognitiveStream stream = static_cast<EThreadPoolCognitiveStream>(streamIdx);
         
         for (int32_t threadIdx = 0; threadIdx < Config.ThreadsPerStream; ++threadIdx) {
             WorkerThreads[streamIdx].emplace_back(
@@ -182,7 +182,7 @@ void FEchobeatsThreadPoolManager::ShutdownWorkers() {
     }
 }
 
-void FEchobeatsThreadPoolManager::WorkerLoop(ECognitiveStream Stream, int32_t ThreadIndex) {
+void FEchobeatsThreadPoolManager::WorkerLoop(EThreadPoolCognitiveStream Stream, int32_t ThreadIndex) {
     const int32_t streamIdx = static_cast<int32_t>(Stream);
     
     while (Running.load()) {
@@ -386,7 +386,7 @@ bool FEchobeatsThreadPoolManager::WaitForTask(
 }
 
 bool FEchobeatsThreadPoolManager::WaitForStream(
-    ECognitiveStream Stream, 
+    EThreadPoolCognitiveStream Stream, 
     std::chrono::milliseconds Timeout
 ) {
     const int32_t streamIdx = static_cast<int32_t>(Stream);
@@ -446,7 +446,7 @@ uint64_t FEchobeatsThreadPoolManager::RunCycle() {
     // Run all 12 steps
     for (int32_t step = 1; step <= STEPS_PER_CYCLE; ++step) {
         // Wait for current stream to complete its tasks
-        ECognitiveStream stream = GetStreamForStep(step);
+        EThreadPoolCognitiveStream stream = GetStreamForStep(step);
         WaitForStream(stream, std::chrono::milliseconds(
             static_cast<int64_t>(Config.TargetCycleTimeMs / STEPS_PER_CYCLE * 2)
         ));
@@ -467,7 +467,7 @@ void FEchobeatsThreadPoolManager::SynchronizeStreams() {
     
     // Wait for all streams to complete their current tasks
     for (int32_t i = 0; i < NUM_STREAMS; ++i) {
-        WaitForStream(static_cast<ECognitiveStream>(i), std::chrono::milliseconds(100));
+        WaitForStream(static_cast<EThreadPoolCognitiveStream>(i), std::chrono::milliseconds(100));
     }
     
     auto endTime = std::chrono::steady_clock::now();
