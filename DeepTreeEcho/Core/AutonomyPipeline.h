@@ -519,10 +519,11 @@ public:
     /** Exploration noise added to the action outputs on the last Tick() */
     const Eigen::VectorXf& GetLastExploration() const { return LastExploration; }
 
-private:
     /** Readout layout (see FCognitiveReadoutNode): 16 actions, then 6 emotions */
     static constexpr int32 NumActionOutputs = 16;
     static constexpr int32 EmotionOutputOffset = 16;
+
+private:
 
     void WireDispatchSlots()
     {

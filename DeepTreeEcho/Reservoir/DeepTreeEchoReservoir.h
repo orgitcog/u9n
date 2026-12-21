@@ -21,6 +21,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "EchoStateNetwork.h"
+#include "FixedReservoirWeights.h"
 #include "DeepTreeEchoReservoir.generated.h"
 
 // Forward declarations for ReservoirCpp integration
@@ -301,6 +302,12 @@ private:
 
     /** Reservoir ID counter */
     int32 ReservoirIDCounter = 0;
+
+    /** Fixed input and recurrent weights for the base level, built once */
+    dte::FFixedReservoirWeights BaseWeights;
+
+    /** Input width the base-level weights accept */
+    static constexpr int32 BaseInputDim = 32;
 
     // ========================================
     // INTERNAL METHODS
