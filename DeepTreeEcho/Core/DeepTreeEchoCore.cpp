@@ -18,6 +18,9 @@
 #include "Self/EchoSelf/ToroidalCognitiveAdapter.h"
 #include "Self/EchoSelf/HypergraphBridgeAdapter.h"
 #include "Self/EchoSelf/EchoSpaceMemoryBridge.h"
+#include "RuntimeSensing.h"
+#include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
 
 UDeepTreeEchoCore::UDeepTreeEchoCore()
 {
@@ -44,6 +47,11 @@ void UDeepTreeEchoCore::BeginPlay()
 
     // Find component references
     FindComponentReferences();
+
+    if (bCreateMissingSubsystems)
+    {
+        CreateMissingSubsystems();
+    }
 
     // Initialize the system
     InitializeSystem();
@@ -76,16 +84,21 @@ void UDeepTreeEchoCore::TickComponent(float DeltaTime, ELevelTick TickType, FAct
     // Update gestalt processing
     UpdateGestaltProcessing();
 
-    // Update memory integration
-    if (bEnableMemoryIntegration)
+    // Memory and body-schema work belongs to cycle steps, not frames: run it
+    // once when the step advances
+    if (CurrentCycleStep != LastProcessedStep)
     {
-        UpdateMemoryIntegration();
-    }
+        LastProcessedStep = CurrentCycleStep;
 
-    // Update body schema synchronization
-    if (bEnableBodySchemaBinding)
-    {
-        UpdateBodySchemaSync();
+        if (bEnableMemoryIntegration)
+        {
+            UpdateMemoryIntegration();
+        }
+
+        if (bEnableBodySchemaBinding)
+        {
+            UpdateBodySchemaSync();
+        }
     }
 
     TickAutonomyPipeline(DeltaTime);
@@ -121,7 +134,9 @@ void UDeepTreeEchoCore::InitializeSystem()
     }
     if (!AutonomyLoop->IsInitialized())
     {
-        AutonomyLoop->Initialize();
+        FAutonomyPipelineConfig PipelineConfig = FAutonomyPipelineConfig::Default();
+        PipelineConfig.ActionExplorationStd = FMath::Max(0.0f, ActionExplorationStd);
+        AutonomyLoop->Initialize(PipelineConfig);
     }
     if (Autognosis)
     {
@@ -139,6 +154,7 @@ void UDeepTreeEchoCore::ProcessSensoryInput(const TArray<float>& SensoryData, co
     }
 
     LastSensoryInput = SensoryData;
+    bExternalInputThisTick = true;
 
     // Route sensory data through reservoir system
     if (ReservoirSystem)
@@ -194,8 +210,13 @@ TArray<float> UDeepTreeEchoCore::GenerateActionOutput()
         return ActionOutput;
     }
 
-    // Get output from acting stream (Stream 2)
-    if (ReservoirSystem)
+    // Prefer the autonomy pipeline's trained action preferences; fall back
+    // to the legacy reservoir's acting stream (Stream 2)
+    if (LastActionPreferences.Num() > 0)
+    {
+        ActionOutput = LastActionPreferences;
+    }
+    else if (ReservoirSystem)
     {
         FCognitiveStreamState ActingStream = ReservoirSystem->GetStreamState(2);
         ActionOutput = ActingStream.ReservoirState.ActivationState;
@@ -656,8 +677,8 @@ void UDeepTreeEchoCore::UpdateMemoryIntegration()
     // At reflective steps (5, 6, 10, 11, 12), consolidate memories
     if (IsReflectiveStep())
     {
-        // Decay activations
-        MemorySystem->DecayActivations(0.016f); // Assuming ~60Hz tick
+        // Decay activations by one step's worth of time (this runs once per step)
+        MemorySystem->DecayActivations(CycleDuration / 12.0f);
 
         // At step 12 (end of cycle), run full consolidation
         if (CurrentCycleStep == 12)
@@ -711,7 +732,9 @@ void UDeepTreeEchoCore::UpdateBodySchemaSync()
     if (ReservoirSystem && (CurrentCycleStep == 2 || CurrentCycleStep == 5 ||
                             CurrentCycleStep == 8 || CurrentCycleStep == 11))
     {
-        TArray<float> BodyState = BodySchemaBinding->EncodeBodyState(2);
+        // Raw proprioception, run through the reservoir once. EncodeBodyState
+        // would already have run it through the binding's reservoir.
+        TArray<float> BodyState = BodySchemaBinding->GetProprioceptiveVector();
         if (BodyState.Num() > 0)
         {
             ReservoirSystem->ProcessInput(BodyState, 2); // Acting stream
@@ -736,6 +759,12 @@ void UDeepTreeEchoCore::TickAutonomyPipeline(float DeltaTime)
         return;
     }
 
+    if (!bExternalInputThisTick && bSenseEnvironment)
+    {
+        SenseEnvironment();
+    }
+    bExternalInputThisTick = false;
+
     Eigen::VectorXf Input(32);
     Input.setZero();
     const int32 N = FMath::Min(32, LastSensoryInput.Num());
@@ -744,8 +773,17 @@ void UDeepTreeEchoCore::TickAutonomyPipeline(float DeltaTime)
         Input(i) = LastSensoryInput[i];
     }
 
-    AutonomyLoop->Tick(Input);
+    const Eigen::VectorXf Output = AutonomyLoop->Tick(Input);
     ++AutonomyCycleCounter;
+
+    TArray<float> Actions;
+    const int32 NumActions = FMath::Min(FAutonomyPipeline::NumActionOutputs, static_cast<int32>(Output.size()));
+    Actions.SetNum(NumActions);
+    for (int32 i = 0; i < NumActions; ++i)
+    {
+        Actions[i] = Output(i);
+    }
+    ApplyActionOutput(Actions);
 
     const FPipelineTelemetry& Telemetry = AutonomyLoop->GetTelemetry();
 
@@ -798,5 +836,106 @@ void UDeepTreeEchoCore::TickAutonomyPipeline(float DeltaTime)
         UE_LOG(LogTemp, Verbose,
             TEXT("DTE Core: Level6 N-cycle pulse at autonomy cycle %lld (echobeat %d)"),
             Telemetry.TotalCycles, Telemetry.EchobeatStep);
+    }
+}
+
+// ========================================
+// RUNTIME WIRING
+// ========================================
+
+namespace
+{
+    /** Return Existing, or create, attach and register a T on Owner */
+    template <typename T>
+    T* FindOrCreateSubsystem(AActor* Owner, T* Existing, const TCHAR* Name)
+    {
+        if (Existing)
+        {
+            return Existing;
+        }
+        T* Comp = NewObject<T>(Owner, T::StaticClass(), FName(Name));
+        Owner->AddInstanceComponent(Comp);
+        Comp->RegisterComponent();
+        return Comp;
+    }
+}
+
+void UDeepTreeEchoCore::CreateMissingSubsystems()
+{
+    AActor* Owner = GetOwner();
+    if (!Owner)
+    {
+        return;
+    }
+
+    // Reservoir first: memory, body schema and the cycle manager look it up
+    // in their own BeginPlay, which RegisterComponent runs once the owner
+    // is playing.
+    ReservoirSystem = FindOrCreateSubsystem(Owner, ReservoirSystem, TEXT("DTE_Reservoir"));
+    MemorySystem = FindOrCreateSubsystem(Owner, MemorySystem, TEXT("DTE_HypergraphMemory"));
+    CognitiveCore = FindOrCreateSubsystem(Owner, CognitiveCore, TEXT("DTE_CognitiveCore"));
+    MutualAwarenessSystem = FindOrCreateSubsystem(Owner, MutualAwarenessSystem, TEXT("DTE_MutualAwareness"));
+    BodySchemaBinding = FindOrCreateSubsystem(Owner, BodySchemaBinding, TEXT("DTE_BodySchema"));
+    CycleManager = FindOrCreateSubsystem(Owner, CycleManager, TEXT("DTE_CycleManager"));
+}
+
+void UDeepTreeEchoCore::SenseEnvironment()
+{
+    AActor* Owner = GetOwner();
+    UWorld* World = GetWorld();
+    if (!Owner || !World)
+    {
+        return;
+    }
+
+    dte::FRuntimeSenseFrame Frame;
+    const FVector Velocity = Owner->GetVelocity();
+    const FVector Forward = Owner->GetActorForwardVector();
+    const FVector Location = Owner->GetActorLocation();
+    Frame.Velocity = {static_cast<float>(Velocity.X), static_cast<float>(Velocity.Y), static_cast<float>(Velocity.Z)};
+    Frame.Forward = {static_cast<float>(Forward.X), static_cast<float>(Forward.Y), static_cast<float>(Forward.Z)};
+
+    const double RadiusSq = static_cast<double>(SenseRadius) * SenseRadius;
+    for (TActorIterator<APawn> It(World); It; ++It)
+    {
+        APawn* Other = *It;
+        if (!Other || Other == Owner)
+        {
+            continue;
+        }
+        const FVector Offset = Other->GetActorLocation() - Location;
+        if (Offset.SizeSquared() >= RadiusSq)
+        {
+            continue;
+        }
+        Frame.NearbyOffsets.push_back({static_cast<float>(Offset.X), static_cast<float>(Offset.Y), static_cast<float>(Offset.Z)});
+    }
+
+    dte::FRuntimeSenseConfig Config;
+    Config.MaxSpeed = SenseMaxSpeed;
+    Config.SenseRadius = SenseRadius;
+    const std::vector<float> Encoded = dte::EncodeRuntimeSenses(Frame, Config);
+
+    LastSensoryInput.SetNum(static_cast<int32>(Encoded.size()));
+    for (int32 i = 0; i < LastSensoryInput.Num(); ++i)
+    {
+        LastSensoryInput[i] = Encoded[i];
+    }
+}
+
+void UDeepTreeEchoCore::ApplyActionOutput(const TArray<float>& Actions)
+{
+    LastActionPreferences = Actions;
+    OnActionIntent.Broadcast(LastActionPreferences);
+
+    if (!bDriveOwnerMovement || Actions.Num() < 2)
+    {
+        return;
+    }
+
+    if (APawn* Pawn = Cast<APawn>(GetOwner()))
+    {
+        Pawn->AddMovementInput(Pawn->GetActorForwardVector(), FMath::Clamp(Actions[0], -1.0f, 1.0f));
+        Pawn->AddMovementInput(Pawn->GetActorRightVector(), FMath::Clamp(Actions[1], -1.0f, 1.0f));
     }
 }

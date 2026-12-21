@@ -104,36 +104,23 @@ TArray<float> UDeepTreeEchoReservoir::ProcessInput(const TArray<float>& Input, i
     // Process through first level
     FReservoirState& BaseReservoir = HierarchicalReservoirs[0];
     
-    // Echo State Network update: x(t+1) = (1-lr)*x(t) + lr*tanh(Win*u(t) + W*x(t))
+    // Echo State Network update: x(t+1) = (1-lr)*x(t) + lr*tanh(Win*u(t) + W*x(t)),
+    // with Win and W fixed for the reservoir's lifetime
+    if (!BaseWeights.IsBuilt() || BaseWeights.GetUnits() != BaseReservoir.Units)
+    {
+        BaseWeights.Build(BaseReservoir.Units, BaseInputDim, BaseReservoir.SpectralRadius,
+                          BaseReservoir.InputScaling, 0.1f, 0x0dec0de5u);
+    }
+
+    std::vector<float> Work(BaseReservoir.ActivationState.GetData(),
+                            BaseReservoir.ActivationState.GetData() + BaseReservoir.ActivationState.Num());
+    BaseWeights.Step(Work, Input.GetData(), Input.Num(), BaseReservoir.LeakRate);
+
     TArray<float> NewState;
     NewState.SetNum(BaseReservoir.Units);
-
     for (int32 i = 0; i < BaseReservoir.Units; ++i)
     {
-        // Simplified ESN update (full implementation would use weight matrices)
-        float InputSum = 0.0f;
-        for (int32 j = 0; j < Input.Num() && j < 10; ++j)
-        {
-            InputSum += Input[j] * BaseReservoir.InputScaling;
-        }
-
-        // Recurrent contribution (simplified)
-        float RecurrentSum = 0.0f;
-        for (int32 j = 0; j < BaseReservoir.Units; ++j)
-        {
-            // Sparse random connectivity
-            if (FMath::FRand() < 0.1f)
-            {
-                RecurrentSum += BaseReservoir.ActivationState[j] * FMath::FRandRange(-1.0f, 1.0f);
-            }
-        }
-        RecurrentSum *= BaseReservoir.SpectralRadius;
-
-        // Leaky integration with tanh activation
-        float PreActivation = InputSum + RecurrentSum;
-        float Activation = FMath::Tanh(PreActivation);
-        NewState[i] = (1.0f - BaseReservoir.LeakRate) * BaseReservoir.ActivationState[i] + 
-                      BaseReservoir.LeakRate * Activation;
+        NewState[i] = Work[i];
     }
 
     BaseReservoir.ActivationState = NewState;

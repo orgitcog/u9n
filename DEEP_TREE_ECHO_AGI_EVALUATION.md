@@ -31,7 +31,9 @@ Deep Tree Echo is a large cognitive-architecture codebase: about 270K lines unde
 - **The learning loop is real, and it learns a task.** The production readout learns delayed recall from a 0/1 reward alone: 91% at no delay and 83% at a 10-step delay, against 25% chance. It doesn't scale to long delays, falling to chance at 40 steps.
 - **The Unreal module should now link,** on static checks; no Unreal toolchain has confirmed it. The core's subsystems are compiled, the stand-in engine headers that would have shadowed real ones are gone, and 17 name collisions are resolved.
 
-**There is still no evidence of general intelligence, and the shipped agent still does almost nothing.** Compiled is not the same as running:
+> **Update (runtime wiring, after the scores below were set).** The core now creates any missing subsystem on its actor, feeds the pipeline the owner's own motion and the nearest pawns when game code sends no input, and broadcasts the pipeline's 16 action preferences (`OnActionIntent`, optional pawn movement). The three runtime-path bugs below are fixed. This is unverified in Unreal, and the readout starts at zero, so until a reward or demonstration trains it the broadcast actions are zeros. The scores below have not been re-run.
+
+**There is still no evidence of general intelligence, and the shipped agent still does almost nothing.** Compiled is not the same as running (the first two points below are addressed by the update above, unverified in Unreal):
 - **The subsystems are compiled but dormant.** `UDeepTreeEchoCore` only *finds* the reservoir, memory, cycle manager, body schema, cognitive core and awareness system (`Core/DeepTreeEchoCore.cpp:533-538`). Nothing compiled creates them, and the repo has no content that places them on an actor, so at runtime they are null.
 - **The live loop runs on zeros.** `FAutonomyPipeline` ticks every frame (`DeepTreeEchoCore.cpp:747`). But its sensory input is all zeros: every caller of `ProcessSensoryInput` is uncompiled. Its output is discarded (same line).
 - **Nothing triggers learning.** Learning is event-driven: combat damage → `ReceiveReward`. No content produces combat events, and action learning is off by default (`ActionExplorationStd = 0`).
@@ -130,9 +132,9 @@ Unchanged since 12-19: the reservoir sources haven't changed.
 - **The repo's default hyperparameters do worse than a linear baseline,** and the live pipeline uses them.
 - **One-step Mackey-Glass doesn't discriminate:** the linear baseline solves it too.
 
-## Bugs found on the runtime path (not fixed)
+## Bugs found on the runtime path (fixed in the runtime-wiring update)
 
-These would matter as soon as the subsystems are placed on an actor:
+These mattered as soon as the subsystems were placed on an actor. The core now runs per-step work once per step change, feeds raw proprioception through the reservoir once, and `UDeepTreeEchoReservoir` uses fixed seeded weights (`Reservoir/FixedReservoirWeights.h`, tested for determinism and the echo state property). Activations still decay in both the core and the memory system's own tick, now once per step in the core.
 - **Per-step work runs every tick.** The core gates memory and body-schema work on `CurrentCycleStep` every tick, not on a step change (`DeepTreeEchoCore.cpp:657-692, 704-719`). At 60 Hz and one step per second, that work repeats about 60 times per step:
   - level-4 steps create new memory schema nodes every tick
   - activations decay twice, once here and once in the memory system's own tick
@@ -153,9 +155,9 @@ What has changed is that one learning mechanism is now shown to learn a simple t
 ## Highest-value next steps
 
 1. **Verify the Unreal build with UBT** and add it to CI. Everything above about the module is static analysis.
-2. **Make the subsystems exist at runtime.** Either have `UDeepTreeEchoCore` create its subsystems (`CreateDefaultSubobject`), or ship a test map with a pawn that carries them. Without this, the compiled subsystems never run.
-3. **Feed real input and use real output.** Call `ProcessSensoryInput` from compiled perception (port the AI controller's salience code into a compiled module). Make the core act on the pipeline's action output.
-4. **Fix the per-tick gating bugs** before enabling memory and body schema.
+2. **Ship a test map with a pawn carrying `UDeepTreeEchoCore`,** now that the core creates its own subsystems, senses, and publishes actions. Bind `OnActionIntent` or enable `bDriveOwnerMovement`, and give it a reward source.
+3. **Richer perception.** The built-in sensing is self-motion plus the four nearest pawns; port the AI controller's salience code for more.
+4. **Re-run this evaluation** once the map runs in Unreal.
 5. **Improve reward learning for longer delays.** Add per-cue or state-dependent baselines and eligibility traces, then re-run `RewardLearningBenchmark.cpp`.
 6. **Point tests at production code.** 31 of 45 unit-test files still test their own mocks.
 7. **Wire OpenCogEcho into a module,** and re-tune the reservoir defaults using `ESNCapabilityBenchmark.cpp`.

@@ -36,6 +36,9 @@ class UHypergraphBridgeAdapter;
 class UEchoSpaceMemoryBridge;
 class FAutonomyPipeline;
 
+/** Broadcast each tick with the autonomy pipeline's action preferences (16 values) */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDTEActionIntent, const TArray<float>&, ActionPreferences);
+
 /**
  * Cognitive Mode - Current processing mode of the system
  */
@@ -262,6 +265,48 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DeepTreeEcho|Config", meta = (ClampMin = "1"))
     int32 Level6PulseInterval = 12;
 
+    /**
+     * Create any of the six core subsystems (cognitive core, reservoir,
+     * mutual awareness, hypergraph memory, body schema binding, cycle
+     * manager) that the owning actor does not already have
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DeepTreeEcho|Config")
+    bool bCreateMissingSubsystems = true;
+
+    /**
+     * When no ProcessSensoryInput call arrived this tick, feed the pipeline
+     * the owner's own motion and the nearest pawns within SenseRadius
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DeepTreeEcho|Sensing")
+    bool bSenseEnvironment = true;
+
+    /** Distance (cm) within which other pawns are sensed */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DeepTreeEcho|Sensing", meta = (ClampMin = "100.0"))
+    float SenseRadius = 5000.0f;
+
+    /** Speed (cm/s) that encodes as 1.0 in the self-motion inputs */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DeepTreeEcho|Sensing", meta = (ClampMin = "1.0"))
+    float SenseMaxSpeed = 600.0f;
+
+    /**
+     * Std of the exploration noise added to the pipeline's action outputs.
+     * Reward-only learning of actions needs this above 0. Read at initialization.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DeepTreeEcho|Learning", meta = (ClampMin = "0.0"))
+    float ActionExplorationStd = 0.0f;
+
+    /**
+     * Move the owning pawn from action preferences 0 (forward) and 1 (right)
+     * through AddMovementInput. Off by default: game code usually binds
+     * OnActionIntent instead.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DeepTreeEcho|Action")
+    bool bDriveOwnerMovement = false;
+
+    /** Fired every pipeline tick with the action preferences */
+    UPROPERTY(BlueprintAssignable, Category = "DeepTreeEcho|Action")
+    FOnDTEActionIntent OnActionIntent;
+
     /** 12-step cognitive cycle duration */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DeepTreeEcho|Config", meta = (ClampMin = "1.0", ClampMax = "60.0"))
     float CycleDuration = 12.0f;
@@ -341,6 +386,10 @@ public:
     /** Current nesting level (1-4) */
     UPROPERTY(BlueprintReadOnly, Category = "DeepTreeEcho|State")
     int32 CurrentNestingLevel = 1;
+
+    /** Action preferences from the most recent pipeline tick (16 values) */
+    UPROPERTY(BlueprintReadOnly, Category = "DeepTreeEcho|State")
+    TArray<float> LastActionPreferences;
 
     // ========================================
     // PUBLIC API - CORE OPERATIONS
@@ -509,6 +558,12 @@ private:
     TArray<float> LastSensoryInput;
     int32 AutonomyCycleCounter = 0;
 
+    /** Cycle step whose per-step work last ran (0 = none yet) */
+    int32 LastProcessedStep = 0;
+
+    /** Set by ProcessSensoryInput; cleared after each pipeline tick */
+    bool bExternalInputThisTick = false;
+
     // ========================================
     // INTERNAL METHODS
     // ========================================
@@ -540,4 +595,13 @@ private:
     /** Find and cache component references */
     void FindComponentReferences();
     void TickAutonomyPipeline(float DeltaTime);
+
+    /** Create and register the subsystems FindComponentReferences did not find */
+    void CreateMissingSubsystems();
+
+    /** Fill LastSensoryInput from the owner's motion and nearby pawns */
+    void SenseEnvironment();
+
+    /** Publish the pipeline's action preferences and optionally move the owner */
+    void ApplyActionOutput(const TArray<float>& Actions);
 };
