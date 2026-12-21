@@ -1,84 +1,57 @@
 # Deep Tree Echo AGI Capability Evaluation
 
-**Date:** 2026-12-19
-**Commit evaluated:** `e5483c7` (orgitcog/u9n `main`)
-**Supersedes:** the 2026-03-25 evaluation, which scored the system 3.4/5 mostly from documentation and naming. That score was not supported by the code and is withdrawn.
+**Date:** 2026-12-21
+**Commit evaluated:** `fc2efff` (orgitcog/u9n `main`)
+**Supersedes:**
+- the 2026-12-19 evaluation of `e5483c7`, which this revises: two of its runtime scores were too generous (see "Corrections")
+- the 2026-03-25 evaluation, which scored the system 3.4/5 mostly from documentation and naming. That score was not supported by the code and remains withdrawn.
 
 ## Method
 
 This evaluation rests on evidence that can be checked, not on documentation:
 
-1. **Build and test.** The standalone C++ tree (root `CMakeLists.txt`: ReservoirEcho, OpenCogEcho, DeepTreeEcho unit and E2E tests) was built with GCC 13 and every test was run.
-2. **Code audit.** For each subsystem the audit asked whether the code does what its name says, and whether it is compiled into an Unreal module and called from the live loop. Claims are traced to `file:line` below.
-3. **Capability benchmark.** The production reservoir (`DTEReservoirCore` + `DTERidgeReadout`) was run on three standard reservoir-computing tasks, 5 seeds each, against a linear baseline. The source is `DeepTreeEcho/Testing/Benchmarks/ESNCapabilityBenchmark.cpp`.
+1. **Build and test.** The standalone C++ tree (root `CMakeLists.txt`: ReservoirEcho, OpenCogEcho, DeepTreeEcho unit and E2E tests) was built with GCC 13, and every test was run.
+2. **Runtime call graph.** Starting from `UDeepTreeEchoCore`'s constructor, `InitializeSystem` and tick, the audit traced which subsystems are created and which of their methods run. Each claim is cited as `file:line` and spot-checked.
+3. **Static build checks of the Unreal module.**
+   - Every call from compiled code resolves to a compiled definition.
+   - There are no duplicate definitions, and reflected type names are unique.
+   - No translation unit includes both a header mirror and its original.
+   - Every module translation unit was syntax-probed against UE stand-in headers.
+4. **Capability benchmarks**, both standalone and both checked in:
+   - the reservoir on standard reservoir-computing tasks (`ESNCapabilityBenchmark.cpp`)
+   - the learning loop on a delayed-recall task learned from reward alone (`RewardLearningBenchmark.cpp`)
 
-**Not done:** no Unreal Engine build (no toolchain here, and CI was blocked by an account billing lock), and no end-to-end run of the agent in a game world.
+**Not done:**
+- No Unreal Engine build: there is no toolchain here, and CI was blocked by an account billing lock.
+- No run of the agent in a game world: the repo has no maps, pawns or Blueprints.
 
 ## Summary
 
-Deep Tree Echo is a large cognitive-architecture codebase: about 270K lines under `DeepTreeEcho/`, 23K in `Source/`, 56K in `UnrealEcho/` and 39K in `OpenCogEcho/`. Some of its components are real and sound when tested in isolation:
+Deep Tree Echo is a large cognitive-architecture codebase: about 270K lines under `DeepTreeEcho/`, 23K in `Source/`, 56K in `UnrealEcho/` and 39K in `OpenCogEcho/`. Since 2026-12-19:
+- **The learning loop is real, and it learns a task.** The production readout learns delayed recall from a 0/1 reward alone: 91% at no delay and 83% at a 10-step delay, against 25% chance. It doesn't scale to long delays, falling to chance at 40 steps.
+- **The Unreal module should now link,** on static checks; no Unreal toolchain has confirmed it. The core's subsystems are compiled, the stand-in engine headers that would have shadowed real ones are gone, and 17 name collisions are resolved.
 
-- an echo state network that is competitive with published results on NARMA-10
-- an OpenCog-style AtomSpace with a pattern matcher and a rule engine
-- an HTTP bridge to an OpenAI-compatible language model
+**There is still no evidence of general intelligence, and the shipped agent still does almost nothing.** Compiled is not the same as running:
+- **The subsystems are compiled but dormant.** `UDeepTreeEchoCore` only *finds* the reservoir, memory, cycle manager, body schema, cognitive core and awareness system (`Core/DeepTreeEchoCore.cpp:533-538`). Nothing compiled creates them, and the repo has no content that places them on an actor, so at runtime they are null.
+- **The live loop runs on zeros.** `FAutonomyPipeline` ticks every frame (`DeepTreeEchoCore.cpp:747`). But its sensory input is all zeros: every caller of `ProcessSensoryInput` is uncompiled. Its output is discarded (same line).
+- **Nothing triggers learning.** Learning is event-driven: combat damage → `ReceiveReward`. No content produces combat events, and action learning is off by default (`ActionExplorationStd = 0`).
+- **The agent produces no language.** `UDTELanguageModelBridge` is compiled, but every file that creates or calls it is not.
+- **Most tests still test mocks.** 1,171 tests pass, but 31 of the 45 unit-test files include no production code.
 
-**There is no evidence of general intelligence, and little evidence of an integrated working agent.**
+## Corrections to the 2026-12-19 scores
 
-- **Most subsystems are not compiled.** Only 7 wrapper files pull `DeepTreeEcho/` sources into the Unreal module. Memory, Active Inference, Wisdom, Language, Echobeats streams and `UDeepTreeEchoReservoir` are not compiled into any module.
-- **The Unreal build likely fails to link.** `DeepTreeEchoCore.cpp`, which is compiled, calls `UDeepTreeEchoReservoir` methods (`Core/DeepTreeEchoCore.cpp:429-449`). Those are defined only in the uncompiled `Reservoir/DeepTreeEchoReservoir.cpp`. A real Unreal build should fail at link time; this was not confirmed with UBT.
-- **Nothing learns in the live loop.**
-  - `FAutonomyPipeline` (`Core/AutonomyPipeline.h`) runs a real 512-neuron reservoir.
-  - Its readout starts at zero (`CognitiveReadoutNode.h:59`), and nothing calls `TrainBatch` or `UpdateOnline`.
-  - So the readout output, and the emotion and feedback updates it drives, stay at zero.
-- **Language ability is borrowed.** All character text comes from an external LLM through `DTELanguageModelBridge`, so the agent's linguistic and reasoning ability is that model's, not Deep Tree Echo's.
-- **The tests mostly test mocks.**
-  - 1,158 tests pass.
-  - But 31 of the 43 `DeepTreeEcho/Testing/UnitTests` files include no production code: they define their own classes or include only a `*Mock.h`.
-  - The E2E pipeline tests use mock perception, memory, reasoning and action classes.
-
-## Update: learning loop fix (same PR)
-
-The scores below describe `e5483c7`. The PR that adds this evaluation also closes the readout's learning loop:
-
-- **The readout can now learn while running.** `FCognitiveReadoutNode` gained:
-  - partial-output RLS updates (`UpdateOnlineRows`)
-  - a reward-modulated update (`UpdateFromReward`, node perturbation)
-  - a cap on the RLS matrix P. Without it, P grew from 10³ to 4.9×10¹¹ in 20,000 steps on an unexciting input, and would overflow in a long session.
-- **The pipeline credits its own outputs.** `FAutonomyPipeline` remembers the state behind each output and exposes `TrainReadout` (supervised) and `ReceiveReward`:
-  - Rewards train the emotion outputs to anticipate the appraisal that follows a state (a learned somatic marker).
-  - Rewards also train the action outputs, but only when `ActionExplorationStd > 0`. It is off by default.
-- **Three callers now train it:**
-  - `UDeepTreeEchoCore::ReceiveReward`, a new Blueprint-callable entry point
-  - `DTEAvatarAgent::ReceiveReward`, whose learning block was empty
-  - `FEmbodiedAutonomyPipeline::RecordDemonstration`, which now also trains the live readout
-- **Tests:** 7 new tests run against the production readout header, not a mock (`CognitiveReadoutLearningTests.cpp`).
-  - RLS learns a linear target to under 0.1% of the initial error.
-  - Reward-only learning reaches under 5% of the initial policy error.
-  - P stays bounded.
-
-**Combat events now reward the core.**
-- **Event path:** `UUnrealGamingMasteryIntegration::ProcessCombatEvent` computes `dte::ComputeCombatReward` (`Core/CombatReward.h`) and sends it to the `UDeepTreeEchoCore` on the same actor.
-  - Damage the owner deals is rewarded.
-  - Damage it takes is punished.
-  - Each event is clamped to ±1 and scaled by `CombatRewardPerDamage`.
-- **Automatic damage-taken reward:** the component binds the owner's `OnTakeAnyDamage`, so any damage applied to the owner is reported without game code.
-  - Damage dealt still has to be reported by the game through `ProcessCombatEvent`.
-- **Tests:** 6 new tests cover the reward function (`CombatRewardTests.cpp`). The binding itself is not tested; it uses the standard UE delegate API and was not compiled against real UE.
-- **In the core, the reward trains only the emotion outputs.** `UDeepTreeEchoCore::TickAutonomyPipeline` discards the pipeline's output, so the core's action outputs drive nothing yet.
-
-**What this does not change:**
-- The repo has no game content (`Content/` holds only placeholders), so no pawn, map or Blueprint produces combat events yet.
-- Auto-RL's weights are still not applied. As wired, it could not learn anyway: it receives the action before exploration noise is added.
-- The pipeline itself still cannot be compiled outside Unreal, so only the readout's learning rules are tested directly. The pipeline wiring was checked only by compiling it against stub headers.
+Two runtime scores were too generous. Both credited code that no module compiles:
+- **Language (runtime 3 → 1).** The 12-19 score counted the HTTP bridge. The bridge is compiled, but nothing compiled calls it.
+- **Perception / embodiment (runtime 2 → 1).** The 12-19 score credited `UnrealEcho/DeepTreeEchoAvatar/Private/DeepTreeEchoAIController.cpp`. That file isn't compiled: the DeepTreeEchoAvatar and UnrealEcho modules each compile only their module file.
 
 ## Scoring rubric
 
-Each capability gets two scores: one for the **component** in isolation and one for its use **in the live system**, meaning compiled into an Unreal module and called from the running loop.
+Each capability gets two scores: one for the **component** in isolation, and one for whether it **runs** in the shipped project, meaning compiled into a module *and* called from the running loop with real input.
 
 | Score | Meaning |
 |---|---|
 | 0 | Absent |
-| 1 | Names, docs or log-only functions |
+| 1 | Names, docs or log-only functions; or compiled but never reached at runtime |
 | 2 | Scaffold: code runs but the core logic is simplified or placeholder |
 | 3 | Real implementation, but untested against production code |
 | 4 | Real, and tested against production code |
@@ -86,36 +59,64 @@ Each capability gets two scores: one for the **component** in isolation and one 
 
 ## Capability scores
 
-| Capability | Component | Live system | Evidence |
-|---|---|---|---|
-| Temporal pattern learning (ESN) | **5** | 2 | Benchmark below. Live reservoir: `EchoReservoirNode.h:81-132`. Live readout never trained: `CognitiveReadoutNode.h:59`. `DTEReservoirCore` is used only by tests. |
-| Language | 3 | 3 | Real `FHttpModule` calls to `/chat/completions` (`Core/DTELanguageModelBridge.cpp:342-401`). The capability belongs to the external model. `Language/LanguageSystem.cpp` is not compiled. |
-| Symbolic reasoning (OpenCogEcho) | 4 | **0** | AtomSpace, pattern matcher (`src/pattern/matcher.cpp`) and URE (`src/ure/engine.cpp`) are real; 717 checks pass. PLN applies 3 of 7 declared rules, and `apply_rule` is a placeholder (`src/pln/inference.cpp:170-180, 320-331`). Nothing outside `OpenCogEcho/` uses it. |
-| Cognitive cycle / streams | 2 | 2 | The live `FAutonomyPipeline::Tick` does real math (`AutonomyPipeline.h:273-377`), but its Echobeat output goes unused (`:309`). `UpdateCognitiveLoop` is a step counter plus uncompiled calls. |
-| Memory | 3 | 2 | `HypergraphMemorySystem`: brute-force cosine retrieval and decay-based consolidation, but not compiled. Compiled `EchoSpaceMemoryBridge`: in-memory only, no persistence. |
-| Learning / adaptation | 3 | **1** | Ridge and RLS exist (`CognitiveReadoutNode.h:91-131`) but are never called. `NanEchoSelfTrainer` only writes JSONL samples (`NanEchoSelfTrainer.h:226-273`). |
-| Self-model / introspection | 2 | 2 | "Self-model accuracy" is a moving-average prediction error (`IntrospectionNode.h:282-292`). Self-modification scales one gain by 0.95 or 1.05, and only at autonomy level L3 (default target L2). |
-| Active inference | 2 | 0 | Bayesian posterior update is real (`ActiveInferenceEngine.cpp:270-299`). The KL term is left out of the VFE total (`:372`), and the "gradient" covers entropy only (`:441-480`). Not compiled. |
-| Emotion / affect | 2 | 1 | The live emotion update is driven by the zero readout (`AutonomyPipeline.h:321`). |
-| Perception / embodiment | 2 | 2 | Vision input is distance-based salience of perceived actors (`UnrealEcho/DeepTreeEchoAvatar/Private/DeepTreeEchoAIController.cpp:243-293`). Output is NavMesh movement plus gaze (`:305-359`). There is no camera, audio or ASR input, the ML-adapter observation is zeroed (`MLAdapterBridge.h:365-373`), and MetaHuman DNA is simulated (`PythonDNACalibWrapper.cpp:10-12`). |
-| Multi-channel communication | 1 | 1 | `UGatewayBridge` never opens a socket (`Source/AngelClaw/Gateway/GatewayBridge.cpp:66-69, 105`). |
-| Evaluation / measurement | 1 | — | Only throughput and latency benchmarks existed before this evaluation; there were no task evals and no recorded results. |
+| Capability | Component | Runs | Change since 12-19 | Evidence |
+|---|---|---|---|---|
+| Learning / adaptation | **5** | 1 | component 3 → 5 | `FCognitiveReadoutNode` RLS and reward-modulated updates are tested against production code (`CognitiveReadoutLearningTests.cpp`, 7 tests). It learns delayed recall from reward (benchmark below). At runtime, nothing produces reward or demonstrations. |
+| Temporal pattern learning (ESN) | **5** | 2 | — | Reservoir benchmark below. The live pipeline's reservoir runs every tick (`AutonomyPipeline.h:292-417`), but on zero external input. The legacy `UDeepTreeEchoReservoir` draws fresh random weights each call (`Reservoir/DeepTreeEchoReservoir.cpp:110-131`) and is never created. |
+| Symbolic reasoning (OpenCogEcho) | 4 | **0** | — | AtomSpace, pattern matcher and URE are real; 717 checks pass. PLN applies 3 of its 7 declared rules (`src/pln/inference.cpp:170-180`). Nothing outside `OpenCogEcho/` uses it. |
+| Emotion / affect | 3 | 1 | component 2 → 3 | A reward now trains the emotion outputs to anticipate the appraisal (`AutonomyPipeline.h` `ReceiveReward`). With no reward at runtime, the emotion update stays at the zero readout's output. |
+| Memory | 3 | 1 | compiled; runtime 2 → 1 | `UHypergraphMemorySystem` is compiled but never created. Its per-step work in the core would run on every tick instead (`DeepTreeEchoCore.cpp:657-692`): see bugs below. Only the EchoSelf adapters store anything at runtime. |
+| Self-model / introspection | 2 | 2 | — | `UAutognosisSystem` is created and fed pipeline telemetry every tick (`DeepTreeEchoCore.cpp:763`). Its Wisdom getters, which never existed, were fixed in #651. |
+| Cognitive cycle / streams | 2 | 2 | — | The pipeline runs every tick. The core's 12-step cycle only drives reservoir calls, which are null at runtime (`DeepTreeEchoCore.cpp:420-449`). |
+| Active inference | 2 | 0 | — | `UAXIOMActiveInference` is now compiled, but nothing creates it. `ActiveInferenceEngine` is still not compiled. |
+| Language | 3 | **1** | runtime 3 → 1 (correction) | The HTTP bridge is real and compiled (`Core/DTELanguageModelBridge.cpp:342-401`), but no compiled code calls it. |
+| Perception / embodiment | 2 | **1** | runtime 2 → 1 (correction) | The only compiled event source is the owner's `OnTakeAnyDamage` (`Source/DeepTreeEcho/UnrealGamingMasteryIntegration.cpp`). No sensory data reaches the core. |
+| Multi-channel communication | 1 | 1 | — | `UGatewayBridge` never opens a socket (`Source/AngelClaw/Gateway/GatewayBridge.cpp:66-69`). |
+| Evaluation / measurement | 3 | 0 | 1 → 3 | There are now two task-level component benchmarks with baselines. There is no agent-level evaluation. |
 
 ## Measured results
 
-### Build and tests
+### Build and tests (`fc2efff`)
 
-| Suite | Result |
+| Check | Result |
 |---|---|
-| Standalone CMake build | 142/142 targets, 0 errors |
-| ctest | 1,158/1,158 passed (10 s) |
+| Standalone CMake build | all targets, 0 errors |
+| ctest | 1,171/1,171 passed |
 | OpenCogEcho internal checks | 717/717 passed |
+| Unit-test files exercising production code | 14 of 45 (12-19: 12 of 43) |
+| Unreal module: unresolved calls, duplicate definitions, duplicate reflected names, mirror/original double includes | 0, 0, 0, 0 (static) |
+| Unreal module: real UBT build | not run |
+
+### Learning from reward: delayed recall
+
+**Setup:** Each trial shows one of 4 cues, then D blank steps, then a "go" signal. The agent picks a cue: argmax of readout outputs 0..3 plus exploration noise (std 0.3).
+
+**Learners:**
+- **Reward:** the production `FCognitiveReadoutNode::UpdateFromReward`, learning rate 0.01, from a 0/1 reward only.
+- **Supervised (upper bound):** RLS toward the correct cue.
+
+**Reservoir:** `DTEReservoirCore` with the live pipeline's settings: 512 units, spectral radius 0.95, leak 0.3, 10% connectivity.
+
+**Measurement:** 4,000 trials; accuracy is over the last 800; 3 seeds.
+
+| Delay (steps) | Reward only | Supervised | Chance |
+|---|---|---|---|
+| 0 | **91.3% ± 10.9** | 100% | 25% |
+| 5 | 83.2% ± 8.5 | 100% | 25% |
+| 10 | 83.4% ± 5.0 | 100% | 25% |
+| 20 | 51.1% ± 9.9 | 100% | 25% |
+| 40 | 28.5% ± 4.5 | 100% | 25% |
+
+**What the benchmark shows:**
+- **The learning loop learns a task with memory from reward alone.** It goes well above chance up to a 10-step delay.
+- **The limit is credit assignment, not memory.** Supervised learning still decodes the cue perfectly at 40 steps, so the reservoir holds it. Reward-only learning degrades with delay and reaches chance at 40. Node-perturbation learning gets a weak signal per trial.
+  - Lower-variance credit assignment (per-cue baselines, eligibility traces) or far more trials would be needed for longer delays.
 
 ### Reservoir capability benchmark
 
-The benchmark runs `DTEReservoirCore` with a ridge readout, 5 seeds each, on 5,000 steps: 200 washout, train up to step 4,000, test on the last 1,000.
+Unchanged since 12-19: the reservoir sources haven't changed.
 
-**Tuned** hyperparameters were picked from a 27-point grid (spectral radius × leak rate × input scaling) using a validation slice inside the training data. **Defaults** are the repo's (spectral radius 0.9, leak rate 0.3, input scaling 1.0).
+**Setup:** `DTEReservoirCore` with a ridge readout, 5 seeds, on 5,000 steps: 200 washout, train up to step 4,000, test on the last 1,000. **Tuned** hyperparameters come from a 27-point grid, picked on a validation slice inside the training data. **Defaults** are the repo's.
 
 | Task | N | ESN, tuned | ESN, repo defaults | Linear delay line (20 taps) |
 |---|---|---|---|---|
@@ -125,36 +126,36 @@ The benchmark runs `DTEReservoirCore` with a ridge readout, 5 seeds each, on 5,0
 | Linear memory capacity | 100 / 400 | 33.0 ± 1.3 / 61.3 ± 1.5 (max 100 / 400) | — | — |
 
 **What the benchmark shows:**
+- **The reservoir is a sound ESN.** It is in line with published random-ESN results on NARMA-10.
+- **The repo's default hyperparameters do worse than a linear baseline,** and the live pipeline uses them.
+- **One-step Mackey-Glass doesn't discriminate:** the linear baseline solves it too.
 
-- **The reservoir is a sound ESN.** Tuned at N=400, its NARMA-10 error is 0.147, in line with published random-ESN results of roughly 0.1 to 0.2 at this size, and well ahead of the linear baseline.
-- **The repo's default hyperparameters are poor for this task.** At N=400 they do worse than the linear baseline (0.487 vs 0.426), and they are the settings the live pipeline uses.
-- **One-step Mackey-Glass is too easy to tell systems apart.** The linear baseline solves it too; a free-running multi-step prediction task would be a better test.
-- **Memory capacity is ordinary for a random tanh reservoir.** It reaches 15–33% of the theoretical maximum, with no structured or orthogonal reservoir design.
+## Bugs found on the runtime path (not fixed)
 
-This is a well-understood 2002-era technique working correctly. It is a component, not evidence of general intelligence.
+These would matter as soon as the subsystems are placed on an actor:
+- **Per-step work runs every tick.** The core gates memory and body-schema work on `CurrentCycleStep` every tick, not on a step change (`DeepTreeEchoCore.cpp:657-692, 704-719`). At 60 Hz and one step per second, that work repeats about 60 times per step:
+  - level-4 steps create new memory schema nodes every tick
+  - activations decay twice, once here and once in the memory system's own tick
+- **The body state is processed by the reservoir twice.** `EncodeBodyState` already runs the reservoir, then the core feeds its output into `ProcessInput` again (`DeepTreeEchoCore.cpp:714-717`).
+- **The legacy reservoir has no fixed weights.** `UDeepTreeEchoReservoir::ProcessInput` draws fresh random recurrent values on every call and gives every unit the same input sum (`Reservoir/DeepTreeEchoReservoir.cpp:110-131`). Its `UEchoStateNetwork` pointer is never assigned.
 
 ## AGI readiness
 
 No capability associated with general intelligence has been demonstrated:
-
 - open-ended problem solving
 - transfer across tasks
 - learning from experience in the running agent
 - grounded perception
 - autonomous goal pursuit with measured success
 
-The architecture's names (12-step cycle, 4E cognition, active inference, autognosis, wisdom) describe intended designs. In the current code, most of them are scaffolds or are not compiled into the running agent. The most capable part of the live system is the external language model it calls.
+What has changed is that one learning mechanism is now shown to learn a simple task, and the Unreal module is likely buildable. The architecture's names (12-step cycle, 4E cognition, active inference, autognosis, wisdom) still describe intended designs; most of them are scaffolds, or are compiled but never run. In the shipped project, the running agent is a reservoir ticking on zero input, with nothing reading its output.
 
 ## Highest-value next steps
 
-1. **Verify the Unreal build with UBT,** and add a UBT build to CI. The module now compiles every subsystem `DeepTreeEchoCore` calls (20 sources plus the Ion device), with header mirrors kept in sync by `tools/sync_uht_mirrors.py`.
-   - Static checks pass: every call resolves to a compiled definition, there are no duplicate definitions, and no translation unit includes both a mirror and its original.
-   - None of it has been compiled by a real Unreal toolchain.
-2. **Feed the learning loop.** The readout can now learn, and damage taken rewards it automatically (see the update above). Next:
-   - Build a test map with a pawn that carries the core and the gaming integration.
-   - Report damage dealt through `ProcessCombatEvent`.
-   - Make `TickAutonomyPipeline` act on the pipeline's action output. Only then enable `ActionExplorationStd`.
-3. **Point tests at production code.** Replace test-local mock classes with the real headers, as `CognitiveActionArbiterTests.cpp` already does.
-4. **Wire OpenCogEcho into a module.** Use it for at least one real decision in the loop; today it is standalone.
-5. **Add task-level evaluations of the agent,** not just its components: a fixed game scenario with a score, measured over repeated runs and compared with a scripted baseline. Re-run this rubric afterwards.
-6. **Re-tune the reservoir defaults** using the benchmark here (`DeepTreeEcho/Testing/Benchmarks/ESNCapabilityBenchmark.cpp`).
+1. **Verify the Unreal build with UBT** and add it to CI. Everything above about the module is static analysis.
+2. **Make the subsystems exist at runtime.** Either have `UDeepTreeEchoCore` create its subsystems (`CreateDefaultSubobject`), or ship a test map with a pawn that carries them. Without this, the compiled subsystems never run.
+3. **Feed real input and use real output.** Call `ProcessSensoryInput` from compiled perception (port the AI controller's salience code into a compiled module). Make the core act on the pipeline's action output.
+4. **Fix the per-tick gating bugs** before enabling memory and body schema.
+5. **Improve reward learning for longer delays.** Add per-cue or state-dependent baselines and eligibility traces, then re-run `RewardLearningBenchmark.cpp`.
+6. **Point tests at production code.** 31 of 45 unit-test files still test their own mocks.
+7. **Wire OpenCogEcho into a module,** and re-tune the reservoir defaults using `ESNCapabilityBenchmark.cpp`.
