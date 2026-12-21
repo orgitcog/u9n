@@ -155,7 +155,7 @@ What has changed is that one learning mechanism is now shown to learn a simple t
 ## Highest-value next steps
 
 1. **Verify the Unreal build with UBT** and add it to CI. Everything above about the module is static analysis.
-2. **Ship a test map with a pawn carrying `UDeepTreeEchoCore`,** now that the core creates its own subsystems, senses, and publishes actions. Bind `OnActionIntent` or enable `bDriveOwnerMovement`, and give it a reward source.
+2. **Run the code-built test arena in Unreal** (`docs/DTE_TEST_ARENA.md`). Its headless version (`ArenaApproachBenchmark.cpp`) learns to steer toward a target from reward alone in 2 of 3 seeds, at about 94% of an oracle's reward; the third seed gets stuck at the arena wall.
 3. **Richer perception.** The built-in sensing is self-motion plus the four nearest pawns; port the AI controller's salience code for more.
 4. **Re-run this evaluation** once the map runs in Unreal.
 5. **Improve reward learning for longer delays.** Add per-cue or state-dependent baselines and eligibility traces, then re-run `RewardLearningBenchmark.cpp`.
