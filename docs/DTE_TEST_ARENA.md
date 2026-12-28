@@ -19,7 +19,7 @@ The player gets no pawn, because it would be another pawn for the agent to sense
 
 ## Running it
 
-1. Build the project (`UnrealEngineCog.uproject`) with Unreal Engine 5.4 or 5.5.
+1. Build the project (`UnrealEngineCog.uproject`) with Unreal Engine 5.3, the version the project file and build targets are set to.
 2. Open any level. A new empty level is fine: File → New Level → Empty Level.
 3. In World Settings, set **GameMode Override** to `DTETestArenaGameMode`.
 4. Press Play. Every `LogInterval` seconds (default 10) the output log shows a line like:
