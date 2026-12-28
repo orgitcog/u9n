@@ -269,6 +269,8 @@ Content/
 !Content/MetaHuman/
 !Content/MetaHuman/**/.gitkeep
 !Content/MetaHuman/**/README.md
+# Python that ships in our own plugin's Content folder
+!Plugins/DeepTreeEchoToolset/Content/
 
 # Ignore DDC
 /Engine/DerivedDataCache/**
