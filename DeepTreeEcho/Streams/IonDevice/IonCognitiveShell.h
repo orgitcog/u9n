@@ -179,9 +179,13 @@ public:
 
     /**
      * Transition to REFLECTING state for meta-cognitive assessment.
+     * Only from RUNNING: a handler that calls back in must not recurse, and a
+     * halted shell must stay halted.
      */
     void Reflect()
     {
+        if (State != EIonShellState::RUNNING) return;
+
         State = EIonShellState::REFLECTING;
         // Dispatch reflection slots (20-23)
         for (int32 i = 20; i <= 23; ++i)
@@ -194,9 +198,13 @@ public:
 
     /**
      * Transition to EVOLVING state for self-modification.
+     * Only from RUNNING: a handler that calls back in must not recurse, and a
+     * halted shell must stay halted.
      */
     void Evolve()
     {
+        if (State != EIonShellState::RUNNING) return;
+
         State = EIonShellState::EVOLVING;
         // Dispatch membrane transition slots (28-31)
         for (int32 i = 28; i <= 31; ++i)

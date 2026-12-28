@@ -572,7 +572,8 @@ private:
         Shell.RegisterDispatchHandler(20, TEXT("CollectMetrics"),
             [this]() { /* Metrics collected in UpdateTelemetry */ });
         Shell.RegisterDispatchHandler(21, TEXT("UpdateSelfImage"),
-            [this]() { Shell.Reflect(); });
+            [this]() { /* Introspection updates the self-image in Tick's reflection phase.
+                          Shell.Reflect() dispatches this slot, so it must not be called here. */ });
     }
 
     void UpdateTelemetry(const FSelfImage& SelfImage)
