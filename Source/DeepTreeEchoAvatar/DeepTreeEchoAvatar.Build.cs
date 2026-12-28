@@ -34,7 +34,7 @@ public class DeepTreeEchoAvatar : ModuleRules
 				DeepTreeEchoRoot,
 				// Eigen — required by CognitiveActionArbiter.h; DeepTreeEcho keeps
 				// it in PrivateIncludePaths, which does not propagate here.
-				Path.Combine(ReservoirEchoRoot, "external/eigen-3.4.0"),
+				Path.Combine(ReservoirEchoRoot, "external/taskflow-3.8.0/3rd-party/eigen-3.3.7"),
 			}
 		);
 
