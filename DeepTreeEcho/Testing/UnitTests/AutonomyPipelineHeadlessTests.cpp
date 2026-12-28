@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "Core/AutonomyPipeline.h"
+#include "Core/RhythmTask.h"
 
 namespace
 {
@@ -98,4 +99,70 @@ TEST(AutonomyPipelineHeadlessTest, ExploredActionsStayWithinActionLimit)
         Moved += Pipeline->GetLastExploration().cwiseAbs().sum();
     }
     EXPECT_GT(Moved, 0.0f);  // noise still acts at the limit
+}
+
+TEST(TimeCrystalNodeTest, GainsFollowTheBeatAndStopWithoutOne)
+{
+    FTimeCrystalConfig Cfg;
+    Cfg.bEnabled = true;
+    FTimeCrystalNode Node;
+    Node.Initialize(Cfg, 512);
+    ASSERT_EQ(Node.GetPeriods().size(), 6u);  // 5.3 to 48 ticks
+    EXPECT_FLOAT_EQ(Node.GetPeriods().back(), 48.0f);
+
+    Eigen::VectorXf Quiet = Eigen::VectorXf::Zero(32), Beat = Quiet;
+    Beat(Cfg.BeatChannel) = 1.0f;
+
+    EXPECT_TRUE((Node.Step(Quiet).array() == 1.0f).all());
+    const Eigen::VectorXf AtBeat = Node.Step(Beat);
+    EXPECT_TRUE(Node.IsEntrained());
+    EXPECT_NEAR(AtBeat.mean(), 1.0f, 0.02f);
+    EXPECT_GE(AtBeat.minCoeff(), 0.0f);
+    EXPECT_LE(AtBeat.maxCoeff(), 2.0f);
+
+    const Eigen::VectorXf Later = Node.Step(Quiet);
+    EXPECT_GT((Later - AtBeat).norm(), 1.0f);
+    EXPECT_TRUE(Node.Step(Beat) == AtBeat);  // a new beat restarts the phase
+
+    for (int32 t = 0; t < 49; ++t) Node.Step(Quiet);
+    EXPECT_FALSE(Node.IsEntrained());
+    EXPECT_TRUE((Node.Step(Quiet).array() == 1.0f).all());
+}
+
+TEST(TimeCrystalNodeTest, PipelineIsUnchangedUntilABeatArrives)
+{
+    auto Run = [](bool bEnabled, int32 BeatAt) {
+        FAutonomyPipelineConfig Cfg = FAutonomyPipelineConfig::Default();
+        Cfg.TimeCrystalConfig.bEnabled = bEnabled;
+        FAutonomyPipeline Pipeline;
+        std::srand(3);
+        Pipeline.Initialize(Cfg);
+        Pipeline.GetReadout().SetWeights(Eigen::MatrixXf::Constant(30, 512, 0.01f));
+        Eigen::VectorXf Out;
+        for (int32 t = 0; t < 10; ++t)
+        {
+            Eigen::VectorXf In = 0.3f * TestInput(t);
+            In(Cfg.TimeCrystalConfig.BeatChannel) = t == BeatAt ? 1.0f : 0.0f;
+            Out = Pipeline.Tick(In);
+        }
+        return Out;
+    };
+    EXPECT_TRUE(Run(true, -1) == Run(false, -1));
+    EXPECT_FALSE(Run(true, 5) == Run(false, 5));
+}
+
+TEST(RhythmTaskTest, AlternatesDirectionWithOneBeatPerCycle)
+{
+    EXPECT_EQ(dte::RhythmBeatChannel, FTimeCrystalConfig().BeatChannel);
+    dte::FRhythmTask Rhythm(3);
+    for (int32 t = 0; t < 18; ++t)
+    {
+        EXPECT_EQ(Rhythm.IsBeat(), t % 6 == 0) << t;
+        EXPECT_EQ(Rhythm.Direction(), t % 6 < 3 ? 1.0f : -1.0f) << t;
+        Rhythm.Advance();
+    }
+    dte::FRhythmTask Off;
+    Off.Advance();
+    EXPECT_FALSE(Off.IsBeat());
+    EXPECT_EQ(Off.Direction(), 1.0f);
 }

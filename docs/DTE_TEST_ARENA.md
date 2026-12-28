@@ -69,3 +69,26 @@ This benchmark uses a stand-in reservoir and readout. `ArenaPipelineBenchmark.cp
 At 60 ticks/s, expect the reward to average 0.5–0.65 over the first 5.5 minutes.
 
 The Unreal side has not been built or run yet.
+
+## Second task: rhythm
+
+Approach the target for half a cycle, then retreat from it for the other half. The agent gets one beat at the start of each cycle and must keep time itself (`Core/RhythmTask.h`). Always approaching scores 0, so the first task's rule doesn't carry over.
+
+**In Unreal:** set `RhythmHalfCycle` on a Blueprint subclass of `ADTETestArenaAgent`, and choose that class in the game mode. 12 ticks is what most of the tests used. This also turns on the oscillators (`bFollowBeat`) and lowers the learning rate.
+
+**The oscillators.** `FTimeCrystalNode` multiplies each reservoir unit by a slow or fast oscillator that restarts on the beat. The periods keep the ratios of the nested scales in the time crystal neuron model. Without a beat it has no effect.
+
+Results (`ArenaRhythmBenchmark.cpp`, real pipeline, 10 ticks/s, 50,000 ticks, learning from reward only, final fifth). The settings were chosen on seeds 1 and 2; these seeds were held out:
+
+| Agent | Learning rate | Half cycle | Seeds | From scratch | After learning approach |
+|---|---|---|---|---|---|
+| Plain | 0.01 (default) | 12 | 11–14 | 0.00 | 0.00 – 0.03 |
+| Plain | 0.001 | 12 | 11–18 | 0.00 | 0.00 |
+| **Oscillators** | 0.001 | 12 | 11–18 | **0.71 – 0.85** | 0.64 – 0.83 |
+| Oscillators | 0.001 | 9 | 21–24 | 0.49 – 0.80 | 0.77 – 0.85 |
+| Oscillators | 0.001 | 17 | 21–24 | 0.00 – 0.70 | 0.77 – 0.87 |
+
+- **The plain agent's limit is the learning signal, not its memory.** Taught the right action directly, it reaches 0.81–0.82 (one seed). Told the phase on every tick, it learns from reward in 100,000 ticks (0.81 and 0.91, two seeds).
+- **Transfer:** at the main setting, learning approach first makes no clear difference (mean 0.76 against 0.78). It may help at other beats, but four seeds are too few to say.
+- **Forgetting:** the second task erases the first. In the 6 of 8 oscillator agents that had learned approach (0.71–0.82), it fell to between −0.01 and 0.25 afterwards.
+- **Freezing is risky:** with learning switched off after 30,000 ticks of approach, 4 of 12 agents scored near 0, although such agents recover while learning is on.

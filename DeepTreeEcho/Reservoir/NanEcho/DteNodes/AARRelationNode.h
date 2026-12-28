@@ -95,12 +95,14 @@ public:
      * @param ExternalInput - External sensory input
      * @param Reservoir - Reference to the reservoir (Arena)
      * @param Readout - Reference to the readout (Agent)
+     * @param ReadoutGain - Optional per-unit gain on the state the readout sees
      * @return Readout output (action preferences + emotions + style)
      */
     Eigen::VectorXf Step(
         const Eigen::VectorXf& ExternalInput,
         FEchoReservoirNode& Reservoir,
-        const FCognitiveReadoutNode& Readout)
+        const FCognitiveReadoutNode& Readout,
+        const Eigen::VectorXf* ReadoutGain = nullptr)
     {
         check(bInitialized);
 
@@ -127,7 +129,9 @@ public:
         Eigen::VectorXf NewState = Reservoir.Step(CombinedInput);
 
         // Compute readout (Agent)
-        Eigen::VectorXf Output = Readout.Forward(NewState);
+        Eigen::VectorXf Output = ReadoutGain
+            ? Readout.Forward(NewState.cwiseProduct(*ReadoutGain))
+            : Readout.Forward(NewState);
 
         // Update coherence metrics
         UpdateCoherence(NewState);

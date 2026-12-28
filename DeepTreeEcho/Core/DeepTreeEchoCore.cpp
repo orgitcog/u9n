@@ -136,6 +136,8 @@ void UDeepTreeEchoCore::InitializeSystem()
     {
         FAutonomyPipelineConfig PipelineConfig = FAutonomyPipelineConfig::Default();
         PipelineConfig.ActionExplorationStd = FMath::Max(0.0f, ActionExplorationStd);
+        PipelineConfig.ReadoutConfig.RewardLearningRate = FMath::Max(0.0f, ActionLearningRate);
+        PipelineConfig.TimeCrystalConfig.bEnabled = bFollowBeat;
         AutonomyLoop->Initialize(PipelineConfig);
     }
     if (Autognosis)
@@ -771,6 +773,11 @@ void UDeepTreeEchoCore::TickAutonomyPipeline(float DeltaTime)
     for (int32 i = 0; i < N; ++i)
     {
         Input(i) = LastSensoryInput[i];
+    }
+    if (bBeatPending)
+    {
+        Input(FTimeCrystalConfig().BeatChannel) = 1.0f;
+        bBeatPending = false;
     }
 
     const Eigen::VectorXf Output = AutonomyLoop->Tick(Input);

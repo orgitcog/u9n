@@ -18,6 +18,7 @@
 #include "Reservoir/NanEcho/DteNodes/CognitiveReadoutNode.h"
 #include "Reservoir/NanEcho/DteNodes/AARRelationNode.h"
 #include "Reservoir/NanEcho/DteNodes/EchobeatNode.h"
+#include "Reservoir/NanEcho/DteNodes/TimeCrystalNode.h"
 #include "Reservoir/NanEcho/DteNodes/IntrospectionNode.h"
 #include "Reservoir/NanEcho/DteNodes/MembraneNode.h"
 #include "Streams/IonDevice/IonCognitiveShell.h"
@@ -70,6 +71,9 @@ struct FAutonomyPipelineConfig
 
     /** Introspection configuration */
     FIntrospectionConfig IntrospectionConfig;
+
+    /** Beat-driven phase gain on the state the readout sees (off by default) */
+    FTimeCrystalConfig TimeCrystalConfig;
 
     /** Membrane state dimension */
     int32 MembraneStateDim = 128;
@@ -242,6 +246,7 @@ public:
 
         // L1 coglow: Echo Reservoir
         Reservoir.Initialize(Cfg.ReservoirConfig);
+        TimeCrystal.Initialize(Cfg.TimeCrystalConfig, Cfg.ReservoirConfig.ReservoirSize);
 
         // L1 coglow: Cognitive Readout
         Readout.Initialize(Cfg.ReadoutConfig);
@@ -330,11 +335,18 @@ public:
         Telemetry.Phase = ELifecyclePhase::COGNITION;
 
         // Run AAR cycle: Reservoir → Readout → Feedback → Reservoir
-        Eigen::VectorXf AAROutput = AARRelation.Step(CombinedInput, Reservoir, Readout);
+        const Eigen::VectorXf& PhaseGain = TimeCrystal.Step(ExternalInput);
+        const bool bPhaseGain = TimeCrystal.IsEntrained();
+        Eigen::VectorXf AAROutput = AARRelation.Step(
+            CombinedInput, Reservoir, Readout, bPhaseGain ? &PhaseGain : nullptr);
 
         // Remember the state the readout acted on, so TrainReadout/ReceiveReward
         // can credit this tick's output
         LastReadoutState = Reservoir.GetState();
+        if (bPhaseGain)
+        {
+            LastReadoutState = LastReadoutState.cwiseProduct(PhaseGain);
+        }
         LastExploration.setZero();
         if (Cfg.ActionExplorationStd > 0.0f && AAROutput.size() >= LastExploration.size())
         {
@@ -661,6 +673,7 @@ private:
     FIntrospectionNode Introspection;       // L3 cognu-mach
     FSomaticDecisionEngine SomaticEngine;   // L4 cogpilot
     FEchobeatNode Echobeats;               // L5 cogplan9
+    FTimeCrystalNode TimeCrystal;          // Phase gain for the readout
     FDTEHumorEngine HumorEngine;           // Persona layer
     FIonCognitiveShell Shell;              // Virtual hardware host
     FCoreSelfEngine CoreSelf;              // Identity mesh
