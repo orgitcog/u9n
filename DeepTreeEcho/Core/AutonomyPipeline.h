@@ -100,6 +100,14 @@ struct FAutonomyPipelineConfig
      */
     float ActionExplorationStd = 0.0f;
 
+    /**
+     * Range [-ActionLimit, ActionLimit] of the action outputs while
+     * exploring. Matches the clamp bDriveOwnerMovement applies, so noise
+     * always changes the executed action and reward learning can't saturate.
+     * Only used when ActionExplorationStd > 0; <= 0 turns the limit off.
+     */
+    float ActionLimit = 1.0f;
+
     /** Seed for the exploration noise */
     uint32 ExplorationSeed = 0x5eed;
 
@@ -335,7 +343,14 @@ public:
             {
                 LastExploration(i) = Noise(ExplorationRng);
             }
-            AAROutput.head(LastExploration.size()) += LastExploration;
+            if (Cfg.ActionLimit > 0.0f)
+            {
+                FCognitiveReadoutNode::ApplyBoundedExploration(AAROutput, LastExploration, Cfg.ActionLimit);
+            }
+            else
+            {
+                AAROutput.head(LastExploration.size()) += LastExploration;
+            }
         }
 
         // Run Echobeats: 3 concurrent streams processing reservoir state
@@ -513,7 +528,13 @@ public:
             TrainReadout(Appraisal, EmotionOutputOffset);
         }
 
-        return Readout.UpdateFromReward(LastReadoutState, LastExploration, Reward, 0);
+        const float Advantage = Readout.UpdateFromReward(LastReadoutState, LastExploration, Reward, 0);
+        if (Cfg.ActionExplorationStd > 0.0f && Cfg.ActionLimit > 0.0f)
+        {
+            Readout.LimitOutputRows(LastReadoutState, Cfg.ActionLimit, 0,
+                static_cast<int32>(LastExploration.size()));
+        }
+        return Advantage;
     }
 
     /** Exploration noise added to the action outputs on the last Tick() */

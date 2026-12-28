@@ -7,6 +7,10 @@
 - the 2026-12-19 evaluation of `e5483c7`
 - the 2026-03-25 evaluation, which scored the system 3.4/5 mostly from documentation and naming. That score was not supported by the code and remains withdrawn.
 
+> **Update, 2026-12-28 (after the scores below were set).**
+> - **Output saturation is fixed.** Reward learning now keeps action outputs within the action limit (`FCognitiveReadoutNode::ApplyBoundedExploration`, `LimitOutputRows`). The arena task is learned in **20 of 20 seeds**, 10 of them held out; the old rule learns in 10 of 20. Results: `docs/DTE_TEST_ARENA.md`. This clears the condition for scoring goal-directed action (component) 5; the other scores are unchanged.
+> - **Correction: the Unreal module could not have compiled from a clean checkout.** `DeepTreeEcho.Build.cs` pointed at `external/eigen-3.4.0`, whose `Eigen/Dense` and other extensionless headers were never committed (`.gitignore` drops them). The static checks missed it because the probe used a fake Eigen. The path now points at the complete 3.3.7 copy. Still no Unreal build has been run.
+
 ## Method
 
 This evaluation rests on evidence that can be checked, not on documentation:
@@ -136,7 +140,7 @@ Unchanged since 12-19. With tuned hyperparameters the reservoir is a sound ESN (
 
 ## Known issues on the runtime path
 
-- **Output saturation** traps 4 of 10 arena seeds (above).
+- ~~Output saturation traps 4 of 10 arena seeds~~ (fixed, see the 2026-12-28 update).
 - **The legacy reservoir and memory see a constant pose.** The body-schema binding needs a bound skeleton (`DNABodySchemaBinding.cpp:54`). The core's own sensing goes only to the pipeline, not to the legacy reservoir.
 - **Memory activations still decay twice:** once per step in the core, once per tick in the memory system.
 - **`ProcessSensoryInput` still names an unused cognitive-core node** with a random number (`DeepTreeEchoCore.cpp:176-182`, the call itself commented out).
@@ -156,7 +160,7 @@ This is the most capable the system has been shown to be, and it is far from gen
 ## Highest-value next steps
 
 1. **Build with UBT and run the arena in Unreal** (`docs/DTE_TEST_ARENA.md`). Every runtime score above waits on this.
-2. **Fix output saturation** (bounded readout or post-clip exploration), then re-run `ArenaApproachBenchmark.cpp` until all 10 seeds learn.
+2. ~~Fix output saturation~~ (done 2026-12-28: 20 of 20 seeds learn).
 3. **Feed the legacy reservoir and memory the core's sensed input** instead of an unbound body schema, or drop them from the loop.
 4. **Give the agent a second task,** to test transfer rather than a single skill.
 5. **Improve credit assignment** (per-state baselines, eligibility traces) for delayed reward, and re-run `RewardLearningBenchmark.cpp`.

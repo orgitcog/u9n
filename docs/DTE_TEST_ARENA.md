@@ -41,16 +41,22 @@ The game mode's `ArenaHalfSize`, `Seed` and `LogInterval`, and the agent's `Reac
 - the production readout and its reward update
 - a reservoir configured like the live pipeline
 
-Results over 50,000 ticks of 0.1 s and 10 seeds (`./arena_bench 50000 10`), measured on the last 20% of ticks:
+Results over 50,000 training ticks of 0.1 s, for seeds 1–10 (`./arena_bench 50000 10 1`) and held-out seeds 11–20 (`./arena_bench 50000 10 11`), which were not used when choosing the learning rule. "While exploring" is the last 20% of training, with noise on. "Frozen" is a further 5,000 ticks with learning and noise off.
 
-| Policy | Mean reward | Reaches per 1,000 ticks |
-|---|---|---|
-| Exploration only (no learning) | 0.001 | 0 |
-| Reward learner, the 6 seeds that learn | 0.907 – 0.913 | 27.6 – 30.6 |
-| Reward learner, the 4 seeds that fail | 0.000 | 0 |
-| Oracle (straight at the target) | 0.968 | 31.5 |
+| Policy | Seeds that learn | Reward while exploring | Reward, frozen |
+|---|---|---|---|
+| Exploration only (no learning) | 0 of 20 | 0.00 | 0.00 |
+| Old rule, unbounded outputs | 10 of 20 | 0.90 – 0.92 (0 in the rest) | 0.91 – 0.95 (0 in the rest) |
+| **Bounded outputs (current)** | **20 of 20** | 0.85 – 0.86 | 0.80 – 0.96, mean 0.93 |
+| Oracle (straight at the target) | – | 0.97 | 0.97 |
 
-Six of ten seeds learn to steer, reaching about 94% of the oracle's reward. The other four spend 100% of the late window pinned against an arena wall. Their readout outputs are saturated (mean magnitude about 2–4 against an action clip of ±1), so exploration noise no longer changes the action, the reward stays constant, and learning stops. Bounding the readout output or applying exploration after the clip are the obvious fixes; neither has been tried yet.
+**Why the bound is needed.** Actions are clipped to ±1, but the readout's raw outputs were not. Reward learning pushed them well past the limit, where exploration noise no longer changes the executed action. An agent in that state against a wall gets a constant reward of 0 and never learns again. The old rule leaves half the seeds there; which half depends on the seed and even on compiler flags.
+
+While exploring, two things now keep the outputs in range (`FAutonomyPipelineConfig::ActionLimit`, default 1):
+- `ApplyBoundedExploration` clips before and after adding noise, and credits the reward only to the noise that was actually executed.
+- `LimitOutputRows` pulls raw outputs that overshoot back towards the limit after each reward.
+
+**The cost:** noise now always affects the action, so reward while exploring is lower (0.85 against 0.91 for the old rule's successful seeds). With exploration off, the policy scores about the same as those seeds.
 
 The headless run leaves out parts of the live pipeline, so results in Unreal may differ:
 - identity-context mixing

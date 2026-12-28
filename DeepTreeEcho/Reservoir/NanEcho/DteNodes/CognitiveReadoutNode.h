@@ -44,6 +44,9 @@ struct FCognitiveReadoutConfig
 
     /** Rate of the exponential moving average used as the reward baseline */
     float RewardBaselineRate = 0.05f;
+
+    /** Step size of LimitOutputRows (1 = remove the whole overshoot at once) */
+    float OutputLimitRate = 0.1f;
 };
 
 /**
@@ -202,6 +205,57 @@ public:
         }
 
         return Advantage;
+    }
+
+    /**
+     * Turn raw outputs into executed actions within [-Limit, Limit]: clip the
+     * output, add the noise, clip again. Output and Perturbation are
+     * updated in place; Perturbation becomes the part of the noise that
+     * survived clipping, which is what the reward can be credited to.
+     */
+    static void ApplyBoundedExploration(Eigen::VectorXf& Output, Eigen::VectorXf& Perturbation,
+                                        float Limit, int32 FirstRow = 0)
+    {
+        check(Limit > 0.0f);
+        check(FirstRow >= 0 && FirstRow + Perturbation.size() <= Output.size());
+
+        for (int32 i = 0; i < Perturbation.size(); ++i)
+        {
+            const float Mean = FMath::Clamp(Output(FirstRow + i), -Limit, Limit);
+            const float Executed = FMath::Clamp(Mean + Perturbation(i), -Limit, Limit);
+            Perturbation(i) = Executed - Mean;
+            Output(FirstRow + i) = Executed;
+        }
+    }
+
+    /**
+     * Pull outputs that overshoot [-Limit, Limit] at this state back towards
+     * the limit (normalized LMS step on the overshoot). Without this,
+     * reward learning grows the weights without bound once actions are
+     * clipped, and the policy can no longer be moved by later rewards.
+     * Rows whose output is within the limit are unchanged.
+     */
+    void LimitOutputRows(const Eigen::VectorXf& State, float Limit, int32 FirstRow, int32 NumRows)
+    {
+        check(bInitialized);
+        check(State.size() == Cfg.InputDim);
+        check(Limit > 0.0f);
+        check(FirstRow >= 0 && NumRows >= 0 && FirstRow + NumRows <= Cfg.OutputDim);
+
+        const float StateEnergy = State.squaredNorm();
+        if (StateEnergy < 1e-8f)
+        {
+            return;
+        }
+        for (int32 Row = FirstRow; Row < FirstRow + NumRows; ++Row)
+        {
+            const float Raw = W_out.row(Row).dot(State);
+            const float Overshoot = Raw - FMath::Clamp(Raw, -Limit, Limit);
+            if (Overshoot != 0.0f)
+            {
+                W_out.row(Row) -= (Cfg.OutputLimitRate * Overshoot / StateEnergy) * State.transpose();
+            }
+        }
     }
 
     /** Replace the output weights (OutputDim x InputDim) */
