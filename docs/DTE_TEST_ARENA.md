@@ -41,15 +41,16 @@ The game mode's `ArenaHalfSize`, `Seed` and `LogInterval`, and the agent's `Reac
 - the production readout and its reward update
 - a reservoir configured like the live pipeline
 
-Results over 50,000 ticks of 0.1 s, measured on the last 20% of ticks:
+Results over 50,000 ticks of 0.1 s and 10 seeds (`./arena_bench 50000 10`), measured on the last 20% of ticks:
 
-| Policy | Reaches per 1,000 ticks | Mean reward | Per seed |
-|---|---|---|---|
-| Exploration only (no learning) | 0.0 | 0.002 | 0.005, −0.001, 0.002 |
-| Reward learner | 18.6 ± 13.2 | 0.605 ± 0.428 | 0.907, **0.000**, 0.909 |
-| Oracle (straight at the target) | 31.3 ± 0.9 | 0.969 | 0.968, 0.968, 0.970 |
+| Policy | Mean reward | Reaches per 1,000 ticks |
+|---|---|---|
+| Exploration only (no learning) | 0.001 | 0 |
+| Reward learner, the 6 seeds that learn | 0.907 – 0.913 | 27.6 – 30.6 |
+| Reward learner, the 4 seeds that fail | 0.000 | 0 |
+| Oracle (straight at the target) | 0.968 | 31.5 |
 
-Two of three seeds learn to steer, reaching about 94% of the oracle's reward. One seed never learns. Its reward of exactly 0 suggests the agent is pinned at the arena wall with saturated action outputs, where exploration noise no longer changes the outcome, so nothing is learned.
+Six of ten seeds learn to steer, reaching about 94% of the oracle's reward. The other four spend 100% of the late window pinned against an arena wall. Their readout outputs are saturated (mean magnitude about 2–4 against an action clip of ±1), so exploration noise no longer changes the action, the reward stays constant, and learning stops. Bounding the readout output or applying exploration after the clip are the obvious fixes; neither has been tried yet.
 
 The headless run leaves out parts of the live pipeline, so results in Unreal may differ:
 - identity-context mixing

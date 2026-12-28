@@ -24,13 +24,14 @@
 //     -I DeepTreeEcho/Testing/UEStubs -I DeepTreeEcho -I DeepTreeEcho/Reservoir \
 //     -I ReservoirEcho/external/taskflow-3.8.0/3rd-party/eigen-3.3.7 \
 //     DeepTreeEcho/Testing/Benchmarks/ArenaApproachBenchmark.cpp -o arena_bench
-//   ./arena_bench [ticks]
+//   ./arena_bench [ticks] [seeds]
 
 #include "Inference/DTEReservoirCore.cpp"
 #include "Reservoir/NanEcho/DteNodes/CognitiveReadoutNode.h"
 #include "Core/RuntimeSensing.h"
 #include "Core/ApproachReward.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -55,6 +56,7 @@ struct FResult
     double EarlyReachesPer1k;  // first 10% of ticks
     double LateReachesPer1k;   // last 20% of ticks
     double LateMeanReward;     // last 20% of ticks
+    double LateWallFrac;       // share of the last 20% of ticks spent against an arena wall
 };
 
 FResult Run(EPolicy Policy, int Ticks, unsigned Seed, float ExplorationStd, float LearningRate)
@@ -85,6 +87,7 @@ FResult Run(EPolicy Policy, int Ticks, unsigned Seed, float ExplorationStd, floa
     const int LateStart = Ticks - Ticks / 5;
     int EarlyReaches = 0, LateReaches = 0;
     double LateReward = 0.0;
+    double LateWall = 0.0;
 
     for (int t = 0; t < Ticks; ++t)
     {
@@ -150,13 +153,18 @@ FResult Run(EPolicy Policy, int Ticks, unsigned Seed, float ExplorationStd, floa
         Ax = std::max(-ArenaHalf, std::min(ArenaHalf, Ax + Vx * Dt));
         Ay = std::max(-ArenaHalf, std::min(ArenaHalf, Ay + Vy * Dt));
 
+        if (t >= LateStart && (std::fabs(Ax) >= ArenaHalf - 1e-3f || std::fabs(Ay) >= ArenaHalf - 1e-3f))
+        {
+            LateWall += 1.0;
+        }
+
         PrevState = State;
         PrevExploration = Exploration;
         bHavePrev = true;
     }
 
     const double LateTicks = Ticks - LateStart;
-    return {1000.0 * EarlyReaches / EarlyEnd, 1000.0 * LateReaches / LateTicks, LateReward / LateTicks};
+    return {1000.0 * EarlyReaches / EarlyEnd, 1000.0 * LateReaches / LateTicks, LateReward / LateTicks, LateWall / LateTicks};
 }
 
 void MeanStd(const std::vector<double>& V, double& M, double& S)
@@ -170,14 +178,13 @@ void MeanStd(const std::vector<double>& V, double& M, double& S)
 int main(int argc, char** argv)
 {
     const int Ticks = argc > 1 ? std::atoi(argv[1]) : 50000;
-    const unsigned Seeds[] = {1, 2, 3};
+    const int NumSeeds = argc > 2 ? std::max(1, std::atoi(argv[2])) : 10;
     const float ExplorationStd = 0.3f;
     const float LearningRate = 0.01f;
 
-    std::printf("Arena approach, %d ticks of %.1fs, reach radius %.0f, arena %.0fx%.0f, 3 seeds\n",
-                Ticks, Dt, ReachRadius, 2 * ArenaHalf, 2 * ArenaHalf);
+    std::printf("Arena approach, %d ticks of %.1fs, reach radius %.0f, arena %.0fx%.0f, %d seeds\n",
+                Ticks, Dt, ReachRadius, 2 * ArenaHalf, 2 * ArenaHalf, NumSeeds);
     std::printf("Exploration std %.2f, learning rate %.3f\n\n", ExplorationStd, LearningRate);
-    std::printf("%-22s %22s %22s %22s\n", "policy", "reaches/1k (first 10%)", "reaches/1k (last 20%)", "mean reward (last 20%)");
 
     const struct { EPolicy P; const char* Name; } Policies[] = {
         {EPolicy::NoLearning, "exploration only"},
@@ -186,20 +193,22 @@ int main(int argc, char** argv)
     };
     for (const auto& P : Policies)
     {
-        std::vector<double> E, L, R;
-        for (unsigned Seed : Seeds)
+        std::vector<double> E, L, R, W;
+        for (int Seed = 1; Seed <= NumSeeds; ++Seed)
         {
-            const FResult Res = Run(P.P, Ticks, Seed, ExplorationStd, LearningRate);
+            const FResult Res = Run(P.P, Ticks, static_cast<unsigned>(Seed), ExplorationStd, LearningRate);
             E.push_back(Res.EarlyReachesPer1k);
             L.push_back(Res.LateReachesPer1k);
             R.push_back(Res.LateMeanReward);
+            W.push_back(Res.LateWallFrac);
         }
         double Em, Es, Lm, Ls, Rm, Rs;
         MeanStd(E, Em, Es); MeanStd(L, Lm, Ls); MeanStd(R, Rm, Rs);
-        std::printf("%-22s %14.1f +/- %4.1f %14.1f +/- %4.1f %14.3f +/- %.3f   per seed:",
+        std::printf("%s\n  reaches/1k: first 10%% %.1f +/- %.1f, last 20%% %.1f +/- %.1f\n"
+                    "  mean reward, last 20%%: %.3f +/- %.3f\n  per seed (reward / share of time at a wall):",
                     P.Name, Em, Es, Lm, Ls, Rm, Rs);
-        for (double r : R) std::printf(" %.3f", r);
-        std::printf("\n");
+        for (size_t i = 0; i < R.size(); ++i) std::printf(" %.3f/%.2f", R[i], W[i]);
+        std::printf("\n\n");
         std::fflush(stdout);
     }
     return 0;
