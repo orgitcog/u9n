@@ -12,7 +12,10 @@
 // UpdateFromReward, the update FAutonomyPipeline::ReceiveReward uses. When the
 // agent gets within ReachRadius the target respawns elsewhere.
 //
-// Compared against: the same agent with learning off (exploration only), and
+// Actions are kept within [-1, 1] by ApplyBoundedExploration and
+// LimitOutputRows, as in the pipeline (FAutonomyPipelineConfig::ActionLimit).
+//
+// Compared against: the old rule without that limit, the same agent with learning off (exploration only), and
 // an oracle that moves straight at the target.
 //
 // Not modelled: the live pipeline's identity-context mixing, somatic
@@ -23,8 +26,8 @@
 //   g++ -std=c++20 -O2 -DNDEBUG \
 //     -I DeepTreeEcho/Testing/UEStubs -I DeepTreeEcho -I DeepTreeEcho/Reservoir \
 //     -I ReservoirEcho/external/taskflow-3.8.0/3rd-party/eigen-3.3.7 \
-//     DeepTreeEcho/Testing/Benchmarks/ArenaApproachBenchmark.cpp -o arena_bench
-//   ./arena_bench [ticks] [seeds]
+//     DeepTreeEcho/Testing/Benchmarks/ArenaApproachBenchmark.cpp -o arena_bench -pthread
+//   ./arena_bench [ticks] [seeds] [first seed]
 
 #include "Inference/DTEReservoirCore.cpp"
 #include "Reservoir/NanEcho/DteNodes/CognitiveReadoutNode.h"
@@ -32,10 +35,12 @@
 #include "Core/ApproachReward.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <random>
+#include <thread>
 #include <vector>
 
 namespace
@@ -49,7 +54,11 @@ constexpr float MaxSpeed = 600.0f;
 constexpr float ArenaHalf = 2000.0f;
 constexpr float ReachRadius = 150.0f;
 
-enum class EPolicy { Learner, NoLearning, Oracle };
+constexpr float ActionLimit = 1.0f;  // FAutonomyPipelineConfig::ActionLimit
+constexpr int EvalTicks = 5000;      // after training: no noise, no learning
+
+// LearnerUnbounded is the rule used before ActionLimit existed
+enum class EPolicy { Learner, LearnerUnbounded, NoLearning, Oracle };
 
 struct FResult
 {
@@ -57,6 +66,8 @@ struct FResult
     double LateReachesPer1k;   // last 20% of ticks
     double LateMeanReward;     // last 20% of ticks
     double LateWallFrac;       // share of the last 20% of ticks spent against an arena wall
+    double EvalMeanReward;     // trained policy, frozen and without noise
+    double LateMeanAbsRaw;     // mean |raw readout output| of actions 0 and 1
 };
 
 FResult Run(EPolicy Policy, int Ticks, unsigned Seed, float ExplorationStd, float LearningRate)
@@ -88,16 +99,29 @@ FResult Run(EPolicy Policy, int Ticks, unsigned Seed, float ExplorationStd, floa
     int EarlyReaches = 0, LateReaches = 0;
     double LateReward = 0.0;
     double LateWall = 0.0;
+    double EvalReward = 0.0;
+    double LateAbsRaw = 0.0;
+    const bool bLearner = Policy == EPolicy::Learner || Policy == EPolicy::LearnerUnbounded;
 
-    for (int t = 0; t < Ticks; ++t)
+    for (int t = 0; t < Ticks + EvalTicks; ++t)
     {
+        const bool bEval = t >= Ticks;
+        const bool bLate = t >= LateStart && !bEval;
         const float Dist = std::hypot(Tx - Ax, Ty - Ay);
         const float Reward = dte::ComputeApproachReward(PrevDist, Dist, MaxSpeed * Dt);
-        if (Policy == EPolicy::Learner && bHavePrev)
+        if (bLearner && bHavePrev && !bEval)
         {
             Readout.UpdateFromReward(PrevState, PrevExploration, Reward, 0);
+            if (Policy == EPolicy::Learner)
+            {
+                Readout.LimitOutputRows(PrevState, ActionLimit, 0, NumActions);
+            }
         }
-        if (t >= LateStart)
+        if (bEval)
+        {
+            EvalReward += Reward;
+        }
+        if (bLate)
         {
             LateReward += Reward;
         }
@@ -105,7 +129,7 @@ FResult Run(EPolicy Policy, int Ticks, unsigned Seed, float ExplorationStd, floa
         if (Dist < ReachRadius)
         {
             if (t < EarlyEnd) ++EarlyReaches;
-            if (t >= LateStart) ++LateReaches;
+            if (bLate) ++LateReaches;
             Tx = Pos(Rng);
             Ty = Pos(Rng);
             PrevDist = -1.0f; // new target: no progress to credit next tick
@@ -139,8 +163,19 @@ FResult Run(EPolicy Policy, int Ticks, unsigned Seed, float ExplorationStd, floa
         else
         {
             Eigen::VectorXf Out = Readout.Forward(State);
-            for (int i = 0; i < NumActions; ++i) Exploration(i) = Noise(Rng);
-            Out += Exploration;
+            if (bLate) LateAbsRaw += 0.5 * (std::fabs(Out(0)) + std::fabs(Out(1)));
+            if (!bEval)
+            {
+                for (int i = 0; i < NumActions; ++i) Exploration(i) = Noise(Rng);
+            }
+            if (Policy == EPolicy::LearnerUnbounded)
+            {
+                Out += Exploration;
+            }
+            else
+            {
+                FCognitiveReadoutNode::ApplyBoundedExploration(Out, Exploration, ActionLimit);
+            }
             Fwd = std::max(-1.0f, std::min(1.0f, Out(0)));
             Right = std::max(-1.0f, std::min(1.0f, Out(1)));
         }
@@ -153,7 +188,7 @@ FResult Run(EPolicy Policy, int Ticks, unsigned Seed, float ExplorationStd, floa
         Ax = std::max(-ArenaHalf, std::min(ArenaHalf, Ax + Vx * Dt));
         Ay = std::max(-ArenaHalf, std::min(ArenaHalf, Ay + Vy * Dt));
 
-        if (t >= LateStart && (std::fabs(Ax) >= ArenaHalf - 1e-3f || std::fabs(Ay) >= ArenaHalf - 1e-3f))
+        if (bLate && (std::fabs(Ax) >= ArenaHalf - 1e-3f || std::fabs(Ay) >= ArenaHalf - 1e-3f))
         {
             LateWall += 1.0;
         }
@@ -164,7 +199,8 @@ FResult Run(EPolicy Policy, int Ticks, unsigned Seed, float ExplorationStd, floa
     }
 
     const double LateTicks = Ticks - LateStart;
-    return {1000.0 * EarlyReaches / EarlyEnd, 1000.0 * LateReaches / LateTicks, LateReward / LateTicks, LateWall / LateTicks};
+    return {1000.0 * EarlyReaches / EarlyEnd, 1000.0 * LateReaches / LateTicks, LateReward / LateTicks, LateWall / LateTicks,
+            EvalReward / EvalTicks, LateAbsRaw / LateTicks};
 }
 
 void MeanStd(const std::vector<double>& V, double& M, double& S)
@@ -179,35 +215,57 @@ int main(int argc, char** argv)
 {
     const int Ticks = argc > 1 ? std::atoi(argv[1]) : 50000;
     const int NumSeeds = argc > 2 ? std::max(1, std::atoi(argv[2])) : 10;
+    const int FirstSeed = argc > 3 ? std::atoi(argv[3]) : 1;
     const float ExplorationStd = 0.3f;
     const float LearningRate = 0.01f;
 
-    std::printf("Arena approach, %d ticks of %.1fs, reach radius %.0f, arena %.0fx%.0f, %d seeds\n",
-                Ticks, Dt, ReachRadius, 2 * ArenaHalf, 2 * ArenaHalf, NumSeeds);
+    std::printf("Arena approach, %d ticks of %.1fs, reach radius %.0f, arena %.0fx%.0f, seeds %d-%d\n",
+                Ticks, Dt, ReachRadius, 2 * ArenaHalf, 2 * ArenaHalf, FirstSeed, FirstSeed + NumSeeds - 1);
     std::printf("Exploration std %.2f, learning rate %.3f\n\n", ExplorationStd, LearningRate);
 
     const struct { EPolicy P; const char* Name; } Policies[] = {
         {EPolicy::NoLearning, "exploration only"},
-        {EPolicy::Learner, "reward learner"},
+        {EPolicy::LearnerUnbounded, "reward learner, unbounded outputs (old rule)"},
+        {EPolicy::Learner, "reward learner, bounded outputs"},
         {EPolicy::Oracle, "oracle (straight at)"},
     };
     for (const auto& P : Policies)
     {
-        std::vector<double> E, L, R, W;
-        for (int Seed = 1; Seed <= NumSeeds; ++Seed)
+        // Seeds are independent, so run them on all cores
+        std::vector<FResult> Results(NumSeeds);
+        std::atomic<int> Next{0};
+        std::vector<std::thread> Workers;
+        const int NumWorkers = std::max(1u, std::thread::hardware_concurrency());
+        for (int w = 0; w < NumWorkers; ++w)
         {
-            const FResult Res = Run(P.P, Ticks, static_cast<unsigned>(Seed), ExplorationStd, LearningRate);
+            Workers.emplace_back([&] {
+                for (int i = Next++; i < NumSeeds; i = Next++)
+                {
+                    Results[i] = Run(P.P, Ticks, static_cast<unsigned>(FirstSeed + i), ExplorationStd, LearningRate);
+                }
+            });
+        }
+        for (std::thread& Worker : Workers) Worker.join();
+
+        std::vector<double> E, L, R, W, V, A;
+        for (const FResult& Res : Results)
+        {
+            V.push_back(Res.EvalMeanReward);
+            A.push_back(Res.LateMeanAbsRaw);
             E.push_back(Res.EarlyReachesPer1k);
             L.push_back(Res.LateReachesPer1k);
             R.push_back(Res.LateMeanReward);
             W.push_back(Res.LateWallFrac);
         }
-        double Em, Es, Lm, Ls, Rm, Rs;
+        double Em, Es, Lm, Ls, Rm, Rs, Vm, Vs, Am, As;
+        MeanStd(V, Vm, Vs); MeanStd(A, Am, As);
         MeanStd(E, Em, Es); MeanStd(L, Lm, Ls); MeanStd(R, Rm, Rs);
         std::printf("%s\n  reaches/1k: first 10%% %.1f +/- %.1f, last 20%% %.1f +/- %.1f\n"
-                    "  mean reward, last 20%%: %.3f +/- %.3f\n  per seed (reward / share of time at a wall):",
-                    P.Name, Em, Es, Lm, Ls, Rm, Rs);
-        for (size_t i = 0; i < R.size(); ++i) std::printf(" %.3f/%.2f", R[i], W[i]);
+                    "  mean reward, last 20%%: %.3f +/- %.3f\n  mean reward, frozen policy without noise: %.3f +/- %.3f\n"
+                    "  mean |raw output|, last 20%%: %.2f\n"
+                    "  per seed (reward / frozen reward / share of time at a wall):",
+                    P.Name, Em, Es, Lm, Ls, Rm, Rs, Vm, Vs, Am);
+        for (size_t i = 0; i < R.size(); ++i) std::printf(" %.3f/%.3f/%.2f", R[i], V[i], W[i]);
         std::printf("\n\n");
         std::fflush(stdout);
     }

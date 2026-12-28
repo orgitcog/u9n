@@ -36,7 +36,9 @@ public class DeepTreeEcho : ModuleRules
 		PrivateIncludePaths.AddRange(
 			new string[] {
 				Path.Combine(ReservoirEchoRoot, "reservoircpp_cpp/include"),
-				Path.Combine(ReservoirEchoRoot, "external/eigen-3.4.0"),
+				// external/eigen-3.4.0 is incomplete in git: its extensionless headers
+				// (Eigen/Dense, Eigen/Core, ...) were never committed
+				Path.Combine(ReservoirEchoRoot, "external/taskflow-3.8.0/3rd-party/eigen-3.3.7"),
 				Path.Combine(ReservoirEchoRoot, "external/taskflow-3.8.0"),
 			}
 		);

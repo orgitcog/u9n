@@ -7,6 +7,7 @@
 // CoreMinimal.h, resolved here by the stand-in in DeepTreeEcho/Testing/UEStubs.
 
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cmath>
 #include <random>
 
@@ -183,4 +184,71 @@ TEST(CognitiveReadoutLearningTest, RewardWithoutExplorationOnlyMovesBaseline)
     EXPECT_FLOAT_EQ(Advantage, 1.0f);  // baseline starts at zero
     EXPECT_GT(Readout.GetRewardBaseline(), 0.0f);
     EXPECT_FLOAT_EQ(Readout.GetWeights().norm(), 0.0f);
+}
+
+TEST(CognitiveReadoutLearningTest, BoundedExplorationReportsOnlyNoiseThatWasExecuted)
+{
+    Eigen::VectorXf Out(5), Noise(4);
+    Out << 9.0f, 0.2f, 0.9f, 5.0f, -4.0f;  // first output is outside the block
+    Noise << 0.3f, 0.3f, -0.4f, 0.5f;
+    FCognitiveReadoutNode::ApplyBoundedExploration(Out, Noise, 1.0f, 1);
+
+    EXPECT_FLOAT_EQ(Out(0), 9.0f);
+    EXPECT_NEAR(Out(1), 0.5f, 1e-6f);   EXPECT_NEAR(Noise(0), 0.3f, 1e-6f);  // unclipped
+    EXPECT_NEAR(Out(2), 1.0f, 1e-6f);   EXPECT_NEAR(Noise(1), 0.1f, 1e-6f);  // partly clipped
+    EXPECT_NEAR(Out(3), 0.6f, 1e-6f);   EXPECT_NEAR(Noise(2), -0.4f, 1e-6f); // noise still acts when saturated
+    EXPECT_NEAR(Out(4), -0.5f, 1e-6f);  EXPECT_NEAR(Noise(3), 0.5f, 1e-6f);
+}
+
+TEST(CognitiveReadoutLearningTest, LimitOutputRowsOnlyPullsBackOvershoot)
+{
+    std::mt19937 Rng(21);
+    FCognitiveReadoutNode Readout;
+    Readout.Initialize(SmallConfig());
+    const Eigen::VectorXf State = RandomState(Rng, 32);
+
+    Eigen::VectorXf Wanted = Eigen::VectorXf::Zero(12);
+    Wanted(0) = 5.0f; Wanted(1) = -3.0f; Wanted(2) = 0.5f; Wanted(3) = 7.0f;
+    Readout.SetWeights(Wanted * State.transpose() / State.squaredNorm());
+    const Eigen::MatrixXf Before = Readout.GetWeights();
+
+    Readout.LimitOutputRows(State, 1.0f, 0, 3);
+    EXPECT_NEAR(Readout.Forward(State)(0), 4.6f, 1e-4f);  // one step: 10% of the overshoot
+    for (int k = 0; k < 200; ++k)
+        Readout.LimitOutputRows(State, 1.0f, 0, 3);
+
+    const Eigen::VectorXf Out = Readout.Forward(State);
+    EXPECT_NEAR(Out(0), 1.0f, 1e-3f);
+    EXPECT_NEAR(Out(1), -1.0f, 1e-3f);
+    EXPECT_TRUE(Readout.GetWeights().row(2) == Before.row(2));  // within the limit
+    EXPECT_TRUE(Readout.GetWeights().row(3) == Before.row(3));  // outside the block
+}
+
+// One action clipped to [-1, 1]. Reward favours +1 until the policy has wound
+// up, then favours -1. The policy must be able to change its mind.
+TEST(CognitiveReadoutLearningTest, BoundedPolicyRecoversFromSaturation)
+{
+    std::mt19937 Rng(5);
+    std::normal_distribution<float> Normal(0.0f, 0.3f);
+    FCognitiveReadoutNode Readout;
+    Readout.Initialize(SmallConfig());
+    const Eigen::VectorXf State = RandomState(Rng, 32);
+
+    float MaxRaw = 0.0f;
+    for (int Phase = 0; Phase < 2; ++Phase)
+    {
+        const float Direction = Phase == 0 ? 1.0f : -1.0f;
+        for (int k = 0; k < 5000; ++k)
+        {
+            Eigen::VectorXf Out = Readout.Forward(State).head(1);
+            MaxRaw = std::max(MaxRaw, std::fabs(Out(0)));
+            Eigen::VectorXf Noise(1);
+            Noise(0) = Normal(Rng);
+            FCognitiveReadoutNode::ApplyBoundedExploration(Out, Noise, 1.0f);
+            Readout.UpdateFromReward(State, Noise, Direction * Out(0), 0);
+            Readout.LimitOutputRows(State, 1.0f, 0, 1);
+        }
+        EXPECT_GT(Direction * Readout.Forward(State)(0), 0.8f) << "phase " << Phase;
+    }
+    EXPECT_LT(MaxRaw, 2.0f);
 }
