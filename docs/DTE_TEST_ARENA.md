@@ -19,7 +19,7 @@ The player gets no pawn, because it would be another pawn for the agent to sense
 
 ## Running it
 
-1. Build the project (`UnrealEngineCog.uproject`) with Unreal Engine 5.4 or 5.5.
+1. Build the project (`UnrealEngineCog.uproject`) with Unreal Engine 5.3, the version the project file and build targets are set to.
 2. Open any level. A new empty level is fine: File → New Level → Empty Level.
 3. In World Settings, set **GameMode Override** to `DTETestArenaGameMode`.
 4. Press Play. Every `LogInterval` seconds (default 10) the output log shows a line like:
@@ -58,9 +58,14 @@ While exploring, two things now keep the outputs in range (`FAutonomyPipelineCon
 
 **The cost:** noise now always affects the action, so reward while exploring is lower (0.85 against 0.91 for the old rule's successful seeds). With exploration off, the policy scores about the same as those seeds.
 
-The headless run leaves out parts of the live pipeline, so results in Unreal may differ:
-- identity-context mixing
-- somatic feedback
-- echobeat streams
+This benchmark uses a stand-in reservoir and readout. `ArenaPipelineBenchmark.cpp` runs the same task on the production `FAutonomyPipeline`, which also mixes in identity context, somatic feedback and its own output:
+
+| Condition | Runs that learn | Reward at the end of training |
+|---|---|---|
+| 10 ticks/s, 50,000 ticks | 16 of 16 | 0.68 – 0.84 |
+| 60 ticks/s, 100,000 ticks (about 28 minutes) | 4 of 4 | 0.84 – 0.88 |
+| No learning | 0 of 4 | 0.00 |
+
+At 60 ticks/s, expect the reward to average 0.5–0.65 over the first 5.5 minutes.
 
 The Unreal side has not been built or run yet.

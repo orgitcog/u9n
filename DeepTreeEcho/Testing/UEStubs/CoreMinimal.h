@@ -12,6 +12,9 @@
 #define COREMINIMAL_STUB_H
 
 // Standard library includes
+#include <cstring>
+#include <type_traits>
+#include <optional>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -163,6 +166,15 @@ public:
         this->erase(newEnd, this->end());
         return Count;
     }
+
+    template <typename Predicate,
+              typename = std::enable_if_t<std::is_invocable_r_v<bool, Predicate, const T&>>>
+    int32 RemoveAll(const Predicate& Pred) {
+        auto newEnd = std::remove_if(this->begin(), this->end(), Pred);
+        int32 Count = static_cast<int32>(this->end() - newEnd);
+        this->erase(newEnd, this->end());
+        return Count;
+    }
     
     void Append(const TArray<T>& Other) {
         this->insert(this->end(), Other.begin(), Other.end());
@@ -215,11 +227,13 @@ public:
         bool operator!=(const Iterator& Other) const { return It != Other.It; }
         Iterator& operator++() { ++It; return *this; }
         struct Pair {
-            KeyType Key;
-            ValueType Value;
-            Pair(const KeyType& K, const ValueType& V) : Key(K), Value(V) {}
+            const KeyType& Key;
+            ValueType& Value;
+            Pair(const KeyType& K, ValueType& V) : Key(K), Value(V) {}
         };
-        Pair operator*() const { return Pair(It->first, It->second); }
+        // Returned by reference so "auto& Pair : Map" works, as with the engine's TMap
+        std::optional<Pair> Current;
+        Pair& operator*() { Current.emplace(It->first, It->second); return *Current; }
     };
     
     class ConstIterator {
@@ -500,6 +514,8 @@ struct FMath {
     static float Max(float A, float B) { return std::max(A, B); }
     static int32 Min(int32 A, int32 B) { return std::min(A, B); }
     static int32 Max(int32 A, int32 B) { return std::max(A, B); }
+    static int64 Min(int64 A, int64 B) { return std::min(A, B); }
+    static int64 Max(int64 A, int64 B) { return std::max(A, B); }
     
     static float Max3(float A, float B, float C) { return Max(Max(A, B), C); }
     static int32 Max3(int32 A, int32 B, int32 C) { return Max(Max(A, B), C); }
@@ -868,6 +884,10 @@ struct FTimespan {
 };
 
 // Platform time
+struct FMemory {
+    static void* Memcpy(void* Dest, const void* Src, size_t Count) { return std::memcpy(Dest, Src, Count); }
+};
+
 struct FPlatformTime {
     static double Seconds() { 
         return std::chrono::duration<double>(
@@ -875,6 +895,7 @@ struct FPlatformTime {
         ).count();
     }
     static uint64 Cycles64() { return 0; }
+    static double ToMilliseconds64(uint64 Cycles) { return static_cast<double>(Cycles); }
 };
 
 // Async

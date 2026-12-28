@@ -185,6 +185,7 @@ if(BUILD_TESTING)
     list(FILTER UNIT_TEST_SOURCES EXCLUDE REGEX "QueueCapacityRegressionTests.cpp")
     # Built as its own target below: needs the CoreMinimal.h stand-in
     list(FILTER UNIT_TEST_SOURCES EXCLUDE REGEX "CognitiveReadoutLearningTests.cpp")
+    list(FILTER UNIT_TEST_SOURCES EXCLUDE REGEX "AutonomyPipelineHeadlessTests.cpp")
     
     if(UNIT_TEST_SOURCES)
         add_executable(DeepTreeEchoUnitTests ${UNIT_TEST_SOURCES})
@@ -223,6 +224,31 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/DeepTreeEcho
     )
     gtest_discover_tests(CognitiveReadoutLearningTests
+        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+        PROPERTIES LABELS "unit"
+    )
+
+    # The production FAutonomyPipeline, run without Unreal. HeadlessPipeline
+    # must come first: it replaces three engine-bound headers (see its README).
+    add_executable(AutonomyPipelineHeadlessTests
+        DeepTreeEcho/Testing/UnitTests/AutonomyPipelineHeadlessTests.cpp
+        DeepTreeEcho/Streams/IonDevice/ion-device-unit.cpp
+        ThirdParty/npu/npu/fhp/virtual-device.cpp
+    )
+    target_include_directories(AutonomyPipelineHeadlessTests PRIVATE
+        ${CMAKE_SOURCE_DIR}/DeepTreeEcho/Testing/HeadlessPipeline
+        ${CMAKE_SOURCE_DIR}/DeepTreeEcho/Testing/UEStubs
+        ${CMAKE_SOURCE_DIR}/DeepTreeEcho
+        ${CMAKE_SOURCE_DIR}/DeepTreeEcho/Reservoir
+        ${CMAKE_SOURCE_DIR}/ThirdParty/npu/npu/fhp
+    )
+    target_link_libraries(AutonomyPipelineHeadlessTests
+        GTest::gtest
+        GTest::gtest_main
+        Threads::Threads
+        Eigen3::Eigen
+    )
+    gtest_discover_tests(AutonomyPipelineHeadlessTests
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
         PROPERTIES LABELS "unit"
     )
