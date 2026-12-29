@@ -74,3 +74,6 @@
 *.hpp text eol=lf
 *.sh text eol=lf
 *.bat text eol=crlf
+
+# Vendored third-party sources are committed as plain files, not Git LFS
+ReservoirEcho/external/** -filter !diff !merge
