@@ -24,6 +24,7 @@
  */
 
 #include "CoreMinimal.h"
+#include "TimeCrystalStructure.h"
 #include <Eigen/Dense>
 #include <cmath>
 #include <vector>
@@ -42,6 +43,18 @@ struct FTimeCrystalConfig
     /** Oscillation depth: gains range over 1 +/- Depth */
     float Depth = 1.0f;
 
+    /**
+     * Arrange the oscillators in the model's full [3,4,3,3] structure
+     * (TimeCrystalStructure.h) instead of one mixed pool. A cell's three
+     * components run a third of a cycle apart, and within a layer the next
+     * slower oscillation modulates the faster one. Cells whose scale is too
+     * fast for the tick rate do not oscillate.
+     */
+    bool bFullStructure = false;
+
+    /** How strongly the next slower scale in a layer modulates a cell (full structure) */
+    float Nesting = 0.5f;
+
     /** Input channel that carries the beat; a beat is a rise above 0.5 */
     int32 BeatChannel = 17;
 };
@@ -49,14 +62,11 @@ struct FTimeCrystalConfig
 class FTimeCrystalNode
 {
 public:
-    /** Periods of the model's nested scales, relative to the slowest (1 s) */
-    static constexpr float ScaleRatios[9] = {0.008f, 0.026f, 0.052f, 0.11f, 0.16f, 0.25f, 0.33f, 0.5f, 1.0f};
-
     void Initialize(const FTimeCrystalConfig& Config, int32 NumUnits)
     {
         Cfg = Config;
         Periods.clear();
-        for (const float Ratio : ScaleRatios)
+        for (const float Ratio : TimeCrystalStructure::Scales)
         {
             if (Ratio * Cfg.SlowestPeriod >= Cfg.MinPeriod)
             {
@@ -89,6 +99,15 @@ public:
             return Gain;
         }
 
+        if (Cfg.bFullStructure)
+        {
+            for (int32 i = 0; i < Gain.size(); ++i)
+            {
+                Gain(i) = StructuredGain(TimeCrystalStructure::CellOf(i, static_cast<int32>(Gain.size())));
+            }
+            return Gain;
+        }
+
         // Units take scales in turn; within a scale, phases spread evenly
         constexpr float TwoPi = 6.28318530718f;
         const int32 NumScales = static_cast<int32>(Periods.size());
@@ -108,6 +127,26 @@ public:
     const std::vector<float>& GetPeriods() const { return Periods; }
 
 private:
+    /** 1 + Depth * cos(phase) of a scale, or 1 if it is too fast to follow */
+    float Oscillation(int32 Scale, float PhaseTurns, float Depth) const
+    {
+        const float Period = TimeCrystalStructure::Scales[Scale] * Cfg.SlowestPeriod;
+        return Period < Cfg.MinPeriod ? 1.0f
+            : 1.0f + Depth * std::cos(6.28318530718f * (TicksSinceBeat / Period - PhaseTurns));
+    }
+
+    float StructuredGain(const FTimeCrystalCell& Cell) const
+    {
+        const float Phase = static_cast<float>(Cell.Component) / TimeCrystalStructure::ComponentsPerScale;
+        float Result = Oscillation(Cell.Scale, Phase, Cfg.Depth);
+        const int32 Slower = (Cell.Scale + 1) % TimeCrystalStructure::NumScales;
+        if (Cell.ScaleSlot + 1 < TimeCrystalStructure::ScalesPerLayer && Slower > Cell.Scale)
+        {
+            Result *= Oscillation(Slower, 0.0f, Cfg.Nesting);
+        }
+        return Result;
+    }
+
     FTimeCrystalConfig Cfg;
     std::vector<float> Periods;
     Eigen::VectorXf Gain;

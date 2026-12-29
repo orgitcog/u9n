@@ -17,7 +17,7 @@
 // FTimeCrystalNode, nested oscillators started by the beat.
 //
 // Build as ArenaPipelineBenchmark.cpp describes, with this file instead, then
-//   ./arena_rhythm plain|crystal|shared|contexts [learning rate] [first seed] [seeds] [half cycle]
+//   ./arena_rhythm plain|crystal|shared|contexts [learning rate] [first seed] [seeds] [half cycle] [structure: - or any of o, w, l]
 
 #include "Core/AutonomyPipeline.h"
 #include "Core/ApproachReward.h"
@@ -32,11 +32,16 @@
 #include <cstring>
 #include <mutex>
 #include <random>
+#include <string>
 #include <thread>
 #include <vector>
 
 namespace
 {
+
+// Parts of the [3,4,3,3] structure to use: o = oscillators, w = domain wiring,
+// l = leak rates by time scale; "-" for none
+std::string GStructure = "-";
 
 constexpr float Dt = 0.1f;
 constexpr float MaxSpeed = 600.0f;
@@ -64,6 +69,9 @@ public:
         Cfg.BackupInterval = 0;
         Cfg.ReadoutConfig.RewardLearningRate = LearningRate;
         Cfg.TimeCrystalConfig.bEnabled = bCrystal;
+        Cfg.TimeCrystalConfig.bFullStructure = GStructure.find('o') != std::string::npos;
+        Cfg.ReservoirConfig.bDomainWiring = GStructure.find('w') != std::string::npos;
+        Cfg.ReservoirConfig.bScaleLeaks = GStructure.find('l') != std::string::npos;
         Cfg.bContextWeights = bContexts;
         Pipeline.Initialize(Cfg);
         MoveTarget();
@@ -193,6 +201,7 @@ int main(int argc, char** argv)
 
     const bool bContexts = argc > 1 && std::strcmp(argv[1], "contexts") == 0;
     const bool bSequence = bContexts || (argc > 1 && std::strcmp(argv[1], "shared") == 0);
+    GStructure = argc > 6 ? argv[6] : "-";
     std::vector<FSequence> Sequences(NumSeeds);
     std::vector<FResult> Results(NumSeeds);
     std::atomic<int> Next{0};

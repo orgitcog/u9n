@@ -108,3 +108,33 @@ All 8 agents keep all three skills. It took two changes:
 - The agent does not work out for itself which task it is in: that needs a beat or a `SetTaskContext` call.
 - Contexts share nothing, so each new one is learned from scratch.
 - Rhythm slips a little by the end (by up to 0.14).
+
+## The full [3,4,3,3] time crystal structure (experimental, off)
+
+The oscillators above use only the model's nine time scales, over one mixed pool of units. The full structure (`TimeCrystalStructure.h`) follows the time crystal neuron model: 3 domains (dendrite, soma, axon) x 4 layers x 3 nested scales x 3 components, or 108 groups of 4 or 5 units. It has three parts, each with its own switch:
+
+| Part | What it does |
+|---|---|
+| Oscillators (`o`) | Each group has its own rhythm. Components run a third of a cycle apart, and the next slower rhythm in a layer modulates the faster one. |
+| Wiring (`w`) | Input enters the dendrite, flows to the soma and the axon, and feeds back to the dendrite |
+| Leaks (`l`) | Each unit's memory length follows its time scale |
+
+`UseTimeCrystalStructure()` turns on all three, as does `bUseTimeCrystalStructure` on the core. For one part at a time, pass its letter as the last argument of `arena_rhythm`.
+
+**It does not beat the simple oscillators.** Rhythm task, learning rate 0.001, 35,000 ticks, held-out seeds 51–56, mean reward:
+
+| Structure | Half cycle | Early (ticks 3,000–6,000) | Final | Stuck at 0 at the end |
+|---|---|---|---|---|
+| Simple | 5 | 0.79 | 0.85 | 0 of 6 |
+| Full | 5 | 0.73 | 0.82 | 0 of 6 |
+| Simple | 12 | 0.78 | 0.86 | 0 of 6 |
+| Full | 12 | 0.56 | 0.67 | 1 of 6 |
+| Simple | 23 | 0.74 | 0.85 | 0 of 6 |
+| Full | 23 | 0.17 | 0.56 | 2 of 6 |
+| Oscillators only | 23 | 0.58 | 0.84 | 0 of 6 |
+| Wiring only | 23 | 0.46 | 0.80 | 0 of 6 |
+| Leaks only | 23 | 0.79 | 0.86 | 0 of 6 |
+
+- **The parts hurt in combination.** Alone, each ends close to the simple version, though oscillators and wiring learn more slowly.
+- **A likely reason, not tested:** at this tick rate, 42% of the units have a time scale too fast to oscillate, so fewer units carry the beat.
+- **Leaks look useful on their own.** They also learned the approach task slightly faster in all six seeds (0.85–0.87 against 0.81–0.83 in ticks 1,000–3,000). That is a small effect on one task, so it is off by default too.

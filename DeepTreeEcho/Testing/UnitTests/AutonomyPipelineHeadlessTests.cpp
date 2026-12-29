@@ -4,8 +4,11 @@
 // Built as its own target; see the root CMakeLists.txt.
 
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cmath>
+#include <map>
 #include <memory>
+#include <tuple>
 
 #include "Core/AutonomyPipeline.h"
 #include "Core/RhythmTask.h"
@@ -227,4 +230,114 @@ TEST(ContextWeightsTest, FollowingABeatIsItsOwnContext)
     EXPECT_EQ(Pipeline.GetReadout().GetContext(), 1);
     for (int32 t = 0; t < 50; ++t) Pipeline.Tick(Eigen::VectorXf::Zero(32));
     EXPECT_EQ(Pipeline.GetReadout().GetContext(), 0);
+}
+
+TEST(TimeCrystalStructureTest, HasThreeDomainsFourLayersThreeScalesThreeComponents)
+{
+    using namespace TimeCrystalStructure;
+    EXPECT_EQ(NumCells, 108);
+    std::map<std::tuple<int32, int32, int32, int32>, int32> Counts;
+    for (int32 i = 0; i < 512; ++i)
+    {
+        const FTimeCrystalCell Cell = CellOf(i, 512);
+        ++Counts[{static_cast<int32>(Cell.Domain), Cell.Layer, Cell.ScaleSlot, Cell.Component}];
+    }
+    ASSERT_EQ(Counts.size(), 108u);  // every cell is populated
+    for (const auto& [Cell, Count] : Counts)
+    {
+        EXPECT_GE(Count, 4);
+        EXPECT_LE(Count, 5);
+    }
+    // Scales per layer, as the model generator assigns them
+    const int32 Expected[12][3] = {{0, 1, 2}, {1, 2, 3}, {2, 3, 4}, {3, 4, 5}, {4, 5, 6}, {5, 6, 7},
+                                   {6, 7, 8}, {7, 8, 0}, {8, 0, 1}, {0, 1, 2}, {1, 2, 3}, {2, 3, 4}};
+    for (int32 Layer = 0; Layer < 12; ++Layer)
+        for (int32 Slot = 0; Slot < 3; ++Slot)
+            EXPECT_EQ(ScaleOf(Layer, Slot), Expected[Layer][Slot]);
+}
+
+TEST(TimeCrystalStructureTest, WiringRunsDendriteSomaAxonAndBack)
+{
+    FEchoReservoirConfig Cfg;
+    Cfg.bDomainWiring = true;
+    Cfg.bScaleLeaks = true;
+    FEchoReservoirNode Reservoir;
+    std::srand(1);  // spectral normalization starts from rand()
+    Reservoir.Initialize(Cfg);
+    auto Domain = [&](int32 Unit) { return TimeCrystalStructure::CellOf(Unit, Cfg.ReservoirSize).Domain; };
+
+    int32 Links[3][3] = {};
+    const Eigen::SparseMatrix<float>& W = Reservoir.GetRecurrentWeights();
+    for (int32 k = 0; k < W.outerSize(); ++k)
+        for (Eigen::SparseMatrix<float>::InnerIterator It(W, k); It; ++It)
+            ++Links[static_cast<int32>(Domain(static_cast<int32>(It.col())))][static_cast<int32>(Domain(static_cast<int32>(It.row())))];
+    for (int32 From = 0; From < 3; ++From)
+        for (int32 To = 0; To < 3; ++To)
+            EXPECT_EQ(Links[From][To] > 0, From == To || To == (From + 1) % 3) << From << "->" << To;
+
+    float Slowest = 1.0f, Fastest = 0.0f;
+    for (int32 i = 0; i < Cfg.ReservoirSize; ++i)
+    {
+        EXPECT_EQ(Reservoir.GetInputWeights().row(i).norm() > 0.0f, Domain(i) == ETimeCrystalDomain::Dendrite);
+        Slowest = std::min(Slowest, Reservoir.GetLeakRates()(i));
+        Fastest = std::max(Fastest, Reservoir.GetLeakRates()(i));
+    }
+    EXPECT_NEAR(Slowest, 0.123f, 0.001f);  // 48 ticks
+    EXPECT_GT(Fastest, 0.99f);
+
+    // Input reaches the soma one tick after the dendrite, the axon one later
+    FEchoReservoirNode Quiet;
+    std::srand(1);
+    Quiet.Initialize(Cfg);
+    Eigen::VectorXf Zero = Eigen::VectorXf::Zero(Cfg.InputDim), Pulse = Eigen::VectorXf::Ones(Cfg.InputDim);
+    for (int32 t = 0; t < 3; ++t)
+    {
+        const Eigen::VectorXf Diff = Reservoir.Step(t == 0 ? Pulse : Zero) - Quiet.Step(Zero);
+        float Reach[3] = {};
+        for (int32 i = 0; i < Cfg.ReservoirSize; ++i)
+            Reach[static_cast<int32>(Domain(i))] += std::fabs(Diff(i));
+        for (int32 D = 0; D < 3; ++D)
+            EXPECT_EQ(Reach[D] > 0.0f, D <= t) << "tick " << t << " domain " << D;
+    }
+}
+
+TEST(TimeCrystalStructureTest, OscillatorsFollowTheStructure)
+{
+    FTimeCrystalConfig Cfg;
+    Cfg.bEnabled = true;
+    Cfg.bFullStructure = true;
+    FTimeCrystalNode Node;
+    Node.Initialize(Cfg, 108);  // one unit per cell
+    Eigen::VectorXf In = Eigen::VectorXf::Zero(32);
+    EXPECT_TRUE((Node.Step(In).array() == 1.0f).all());
+
+    In(Cfg.BeatChannel) = 1.0f;
+    const Eigen::VectorXf AtBeat = Node.Step(In);
+    EXPECT_GE(AtBeat.minCoeff(), 0.0f);
+    for (int32 i = 0; i < 108; ++i)
+    {
+        const FTimeCrystalCell Cell = TimeCrystalStructure::CellOf(i, 108);
+        const bool bNextIsSlower = Cell.ScaleSlot < 2 && Cell.Scale < 8;
+        const auto Follows = [](int32 Scale) { return Scale >= 3; };  // scales of at least 4 ticks
+        const float Own = Follows(Cell.Scale) ? 1.0f + std::cos(6.2831853f * Cell.Component / 3.0f) : 1.0f;
+        const float Outer = bNextIsSlower && Follows(Cell.Scale + 1) ? 1.5f : 1.0f;
+        EXPECT_NEAR(AtBeat(i), Own * Outer, 1e-4f) << i;
+    }
+}
+
+TEST(TimeCrystalStructureTest, WholePipelineRunsAndLearnsWithIt)
+{
+    FAutonomyPipelineConfig Cfg = FAutonomyPipelineConfig::Default();
+    Cfg.ActionExplorationStd = 0.3f;
+    Cfg.UseTimeCrystalStructure();
+    FAutonomyPipeline Pipeline;
+    Pipeline.Initialize(Cfg);
+    for (int32 t = 0; t < 48; ++t)
+    {
+        Eigen::VectorXf In = TestInput(t);
+        In(Cfg.TimeCrystalConfig.BeatChannel) = t % 24 == 0 ? 1.0f : 0.0f;
+        ASSERT_TRUE(Pipeline.Tick(In).allFinite());
+        Pipeline.ReceiveReward(t % 2 ? 1.0f : -1.0f);
+    }
+    EXPECT_GT(Pipeline.GetReadout().GetWeights().topRows(FAutonomyPipeline::NumActionOutputs).norm(), 0.0f);
 }
