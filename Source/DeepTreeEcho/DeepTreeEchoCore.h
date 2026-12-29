@@ -295,6 +295,19 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DeepTreeEcho|Learning", meta = (ClampMin = "0.0"))
     float ActionExplorationStd = 0.0f;
 
+    /** Step size of action learning from reward. Read at initialization. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DeepTreeEcho|Learning", meta = (ClampMin = "0.0"))
+    float ActionLearningRate = 0.01f;
+
+    /**
+     * Give the agent a sense of phase: nested oscillators, started by
+     * SignalBeat, that let it learn different actions for different moments
+     * of a beat. Use a lower ActionLearningRate (about 0.001) with it. Read
+     * at initialization.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DeepTreeEcho|Learning")
+    bool bFollowBeat = false;
+
     /**
      * Move the owning pawn from action preferences 0 (forward) and 1 (right)
      * through AddMovementInput. Off by default: game code usually binds
@@ -422,6 +435,18 @@ public:
      */
     UFUNCTION(BlueprintCallable, Category = "DeepTreeEcho|Learning")
     void ReceiveReward(float Reward);
+
+    /**
+     * Name the agent's current task or situation (0 to 15). Each keeps its own
+     * action weights, so learning one does not erase another. Call it when
+     * the task changes in a way the agent cannot sense.
+     */
+    UFUNCTION(BlueprintCallable, Category = "DeepTreeEcho|Learning")
+    void SetTaskContext(int32 Context);
+
+    /** Let the agent sense a beat on its next pipeline tick (see bFollowBeat) */
+    UFUNCTION(BlueprintCallable, Category = "DeepTreeEcho|Learning")
+    void SignalBeat() { bBeatPending = true; }
 
     // ========================================
     // PUBLIC API - 4E COGNITION
@@ -563,6 +588,9 @@ private:
 
     /** Set by ProcessSensoryInput; cleared after each pipeline tick */
     bool bExternalInputThisTick = false;
+
+    /** Set by SignalBeat; cleared after each pipeline tick */
+    bool bBeatPending = false;
 
     // ========================================
     // INTERNAL METHODS

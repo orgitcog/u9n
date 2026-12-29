@@ -33,6 +33,8 @@ Guidance for working with Deep Tree Echo agents in this project: placing one in 
 - Keep rewards roughly between -1 and 1, and base them on change (progress) rather than state (distance).
 - Make movement respond almost immediately. Slow acceleration blurs which action earned the reward.
 - Judge learning by reward over time against the same setup without rewards, not by watching. Expect minutes of play, not seconds, and repeat with several seeds.
+- An agent that has several tasks must be told which one it is in, unless it can hear a beat that marks it. Each named task keeps its own learned actions; without that, a new task overwrites the old one.
+- Feed the agent inputs whose meaning and range stay put. A skill learned on one input fails when that input drifts, even slowly.
 - Start from the built-in test arena, a game mode that builds itself in an empty level, before designing a new scenario.
 
 **Speech**

@@ -67,7 +67,14 @@ void ADTETestArenaAgent::BeginPlay()
     {
         // Read by the core when it initializes the pipeline in its BeginPlay
         Core->ActionExplorationStd = ExplorationStd;
+        if (RhythmHalfCycle > 0)
+        {
+            Core->bFollowBeat = true;
+            Core->ActionLearningRate = 0.001f;
+        }
     }
+
+    Rhythm = dte::FRhythmTask(RhythmHalfCycle);
 
     Super::BeginPlay();
 
@@ -107,7 +114,7 @@ void ADTETestArenaAgent::Tick(float DeltaSeconds)
     const UPawnMovementComponent* Move = GetMovementComponent();
     const float MaxSpeed = Move ? Move->GetMaxSpeed() : 600.0f;
 
-    const float Reward = dte::ComputeApproachReward(PrevDistance, Distance, MaxSpeed * DeltaSeconds);
+    const float Reward = PrevDirection * dte::ComputeApproachReward(PrevDistance, Distance, MaxSpeed * DeltaSeconds);
     if (PrevDistance >= 0.0f)
     {
         Core->ReceiveReward(Reward);
@@ -128,6 +135,15 @@ void ADTETestArenaAgent::Tick(float DeltaSeconds)
     {
         PrevDistance = Distance;
     }
+
+    // The core acts next: tell it about the beat, and remember what the
+    // rhythm wants of that action
+    if (Rhythm.IsBeat())
+    {
+        Core->SignalBeat();
+    }
+    PrevDirection = Rhythm.Direction();
+    Rhythm.Advance();
 }
 
 // ============================================================================

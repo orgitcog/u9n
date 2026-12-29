@@ -11,6 +11,19 @@
 - **There is still no evidence of general intelligence.** What is shown is one simple, reactive skill, learned from a dense reward.
 - **Nothing has run in Unreal.** There is no toolchain here, and CI is blocked by a billing lock.
 
+> **Update, 2026-12-29: forgetting is fixed, for tasks the agent is told apart.** Taught three tasks in a row, 8 of 8 held-out agents keep all three (0.61 or better with learning off). With shared weights the first falls to 0.00–0.06.
+> - It took separate action weights per context, and removing two drifting inputs from action learning: the self-model's identity context and emotion feedback. Both are still computed, but no longer influence actions by default.
+> - That also cleared up results reported below. The original task now reaches 0.86–0.88 in 12 of 12 runs, with much faster training, and frozen agents no longer get stuck (0.83–0.89).
+> - The agent does not recognise by itself which task it faces. A beat or the game must tell it.
+> - The next note was written before this fix. Its forgetting, freezing and "cannot learn it" results no longer hold.
+>
+> **Update, 2026-12-29: a second task (after the scores below were set).** Details in `docs/DTE_TEST_ARENA.md`.
+> - **The agent as evaluated below cannot learn it.** The rhythm task (approach, then retreat, on one beat per cycle) scores 0.00 in 12 of 12 runs, at two learning rates.
+> - **With nested oscillators it can.** `FTimeCrystalNode`, off by default, reaches 0.71–0.85 in 8 of 8 held-out seeds.
+> - **Learning the first task first gives no clear benefit,** and **learning the second erases the first.** Approach reward falls from 0.71–0.82 to between −0.01 and 0.25. This is catastrophic forgetting: the agent holds one skill at a time.
+> - **A trained agent can get stuck once learning is switched off.** After 30,000 ticks of approach training, 4 of 12 frozen agents scored near 0. The "20 of 20" below is reward while still learning, and 12 of those runs were also tested frozen (0.60–0.88).
+> - The scores are unchanged. The added skill is measured but off by default, and transfer and retention were tested and not shown.
+
 ## Corrections to earlier evaluations
 
 - **"Runs" claims were wrong before this fix.** The 12-19 to 12-27 evaluations scored the pipeline and everything after it in the core's tick as reachable at runtime. It would have overflowed the stack: `Shell.Reflect()` dispatches slot 21, whose handler called `Shell.Reflect()`. Static call tracing cannot see that kind of failure.
@@ -111,7 +124,7 @@ Unchanged since 12-19. With tuned hyperparameters the reservoir is a sound ESN (
 
 - **Learning from experience:** shown on the production pipeline, for one task, headless.
 - **Autonomous goal pursuit with measured success:** one reactive task, 20 of 20 runs. The goal is supplied by the reward, not chosen by the agent.
-- **Generalization:** mild (static to moving target). Transfer to a different task is untested.
+- **Generalization:** mild (static to moving target). Transfer to a different task was tested on 2026-12-29 and not shown.
 - **Grounded perception:** minimal.
 - **Open-ended problem solving, language use, reasoning, planning:** not demonstrated, and not reachable in the running agent.
 
@@ -120,7 +133,7 @@ Deep Tree Echo is a reservoir agent that reliably learns one simple sensorimotor
 ## Highest-value next steps
 
 1. **Build with UBT and run the arena in Unreal.** Two fatal problems turned up in two days once real inputs were used; expect more.
-2. **Add a second, different task** (for example, avoid one pawn while approaching another), to test transfer and forgetting.
+2. ~~Add a second, different task~~ (done 2026-12-29). **Next: stop the second task erasing the first,** for example with separate weights per context.
 3. **Ablate the pipeline** (identity mixing, feedback, somatic input, echobeats) on the arena task, and keep what helps.
 4. **Feed memory and the legacy reservoir the core's sensed input,** or drop them from the loop.
 5. **Call the language bridge from compiled code,** and link OpenCogEcho into a module.

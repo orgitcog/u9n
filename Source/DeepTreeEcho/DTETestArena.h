@@ -22,6 +22,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
 #include "Math/RandomStream.h"
+#include "RhythmTask.h"
 #include "DTETestArena.generated.h"
 
 class UDeepTreeEchoCore;
@@ -76,6 +77,14 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DTE Arena", meta = (ClampMin = "0.0"))
     float ExplorationStd = 0.3f;
 
+    /**
+     * 0: the approach task. Above 0: the rhythm task, approaching for this
+     * many ticks and then retreating for as many, on a beat given once per
+     * cycle (Core/RhythmTask.h). A full cycle must stay under 48 ticks.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DTE Arena", meta = (ClampMin = "0", ClampMax = "23"))
+    int32 RhythmHalfCycle = 0;
+
     /** Targets reached since BeginPlay */
     UPROPERTY(BlueprintReadOnly, Category = "DTE Arena|Stats")
     int32 Reaches = 0;
@@ -93,6 +102,10 @@ public:
 
 private:
     float PrevDistance = -1.0f;
+    dte::FRhythmTask Rhythm;
+
+    /** Whether approaching was right (+1) or wrong (-1) for the last action */
+    float PrevDirection = 1.0f;
 };
 
 /**

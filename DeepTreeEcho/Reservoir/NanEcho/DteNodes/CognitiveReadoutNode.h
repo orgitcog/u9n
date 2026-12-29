@@ -7,6 +7,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 #include "CoreMinimal.h"
 #include <Eigen/Dense>
+#include <map>
 #include <cmath>
 
 /**
@@ -84,6 +85,8 @@ public:
         }
 
         RewardBaseline = 0.0f;
+        Context = 0;
+        StoredContexts.clear();
         bInitialized = true;
     }
 
@@ -258,6 +261,39 @@ public:
         }
     }
 
+    /**
+     * Switch outputs [FirstRow, FirstRow + NumRows) to the weights of another
+     * context, storing the current ones. What is learned in one context then
+     * cannot overwrite another. A context's first use starts from zero, as an
+     * untrained readout does. The reward baseline is kept per context too.
+     * Always pass the same rows.
+     */
+    void SelectContext(int32 NewContext, int32 FirstRow, int32 NumRows)
+    {
+        check(bInitialized);
+        check(FirstRow >= 0 && NumRows >= 0 && FirstRow + NumRows <= Cfg.OutputDim);
+        if (NewContext == Context)
+        {
+            return;
+        }
+
+        StoredContexts[Context] = {W_out.middleRows(FirstRow, NumRows), RewardBaseline};
+        const auto Found = StoredContexts.find(NewContext);
+        if (Found != StoredContexts.end())
+        {
+            W_out.middleRows(FirstRow, NumRows) = Found->second.Weights;
+            RewardBaseline = Found->second.Baseline;
+        }
+        else
+        {
+            W_out.middleRows(FirstRow, NumRows).setZero();
+            RewardBaseline = 0.0f;
+        }
+        Context = NewContext;
+    }
+
+    int32 GetContext() const { return Context; }
+
     /** Replace the output weights (OutputDim x InputDim) */
     void SetWeights(const Eigen::MatrixXf& Weights)
     {
@@ -330,5 +366,13 @@ private:
     Eigen::MatrixXf W_out;  // Output weight matrix
     Eigen::MatrixXf P;      // RLS inverse correlation matrix
     float RewardBaseline = 0.0f;  // EMA of reward, for the advantage
+
+    struct FStoredContext
+    {
+        Eigen::MatrixXf Weights;
+        float Baseline = 0.0f;
+    };
+    int32 Context = 0;                              // Context whose weights are in W_out
+    std::map<int32, FStoredContext> StoredContexts;  // Weights of the others
     bool bInitialized = false;
 };
