@@ -138,6 +138,10 @@ void UDeepTreeEchoCore::InitializeSystem()
         PipelineConfig.ActionExplorationStd = FMath::Max(0.0f, ActionExplorationStd);
         PipelineConfig.ReadoutConfig.RewardLearningRate = FMath::Max(0.0f, ActionLearningRate);
         PipelineConfig.TimeCrystalConfig.bEnabled = bFollowBeat;
+        if (bFollowBeat && bUseTimeCrystalStructure)
+        {
+            PipelineConfig.UseTimeCrystalStructure();
+        }
         AutonomyLoop->Initialize(PipelineConfig);
     }
     if (Autognosis)

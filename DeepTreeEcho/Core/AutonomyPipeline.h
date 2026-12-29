@@ -136,6 +136,22 @@ struct FAutonomyPipelineConfig
     /** Seed for the exploration noise */
     uint32 ExplorationSeed = 0x5eed;
 
+    /**
+     * Use the time crystal neuron's full [3,4,3,3] structure
+     * (TimeCrystalStructure.h) for the oscillators, the reservoir's wiring and
+     * its time constants. Experimental: in the arena it learns more slowly
+     * than the simple oscillators, and sometimes gets stuck
+     * (docs/DTE_TEST_ARENA.md).
+     */
+    void UseTimeCrystalStructure()
+    {
+        TimeCrystalConfig.bEnabled = true;
+        TimeCrystalConfig.bFullStructure = true;
+        ReservoirConfig.bDomainWiring = true;
+        ReservoirConfig.bScaleLeaks = true;
+        ReservoirConfig.SlowestPeriod = TimeCrystalConfig.SlowestPeriod;
+    }
+
     /** Create default configuration */
     static FAutonomyPipelineConfig Default()
     {

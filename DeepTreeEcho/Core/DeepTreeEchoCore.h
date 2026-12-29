@@ -309,6 +309,14 @@ public:
     bool bFollowBeat = false;
 
     /**
+     * Experimental: with bFollowBeat, use the time crystal neuron's full
+     * [3,4,3,3] structure instead of the simple oscillators. Slower and less
+     * reliable in tests so far. Read at initialization.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "DeepTreeEcho|Learning", meta = (EditCondition = "bFollowBeat"))
+    bool bUseTimeCrystalStructure = false;
+
+    /**
      * Move the owning pawn from action preferences 0 (forward) and 1 (right)
      * through AddMovementInput. Off by default: game code usually binds
      * OnActionIntent instead.

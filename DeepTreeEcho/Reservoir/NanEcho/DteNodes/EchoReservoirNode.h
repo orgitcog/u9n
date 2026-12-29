@@ -7,6 +7,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 #include "CoreMinimal.h"
 #include "Core/EigenToUEConverter.h"
+#include "TimeCrystalStructure.h"
 #include <Eigen/Dense>
 #include <Eigen/Sparse>
 #include <random>
@@ -42,6 +43,24 @@ struct FEchoReservoirConfig
 
     /** Random seed for reproducibility */
     int32 Seed = 42;
+
+    /**
+     * Wire the units as the time crystal neuron's three domains: input enters
+     * the dendrite, flows to the soma and the axon, and the axon feeds back
+     * (TimeCrystalStructure.h). Off: every unit gets input and may connect
+     * to every other.
+     */
+    bool bDomainWiring = false;
+
+    /**
+     * Give each unit the leak rate of its time scale in that structure, so
+     * some units forget within a tick and others remember for a whole beat.
+     * Replaces LeakingRate.
+     */
+    bool bScaleLeaks = false;
+
+    /** Period of the slowest time scale, in ticks, for bScaleLeaks */
+    float SlowestPeriod = 48.0f;
 };
 
 /**
@@ -76,6 +95,12 @@ public:
         for (int i = 0; i < Cfg.ReservoirSize; ++i)
             for (int j = 0; j < Cfg.InputDim; ++j)
                 W_in(i, j) = Dist(Rng) * Cfg.InputScaling;
+        if (Cfg.bDomainWiring)
+        {
+            for (int i = 0; i < Cfg.ReservoirSize; ++i)
+                if (DomainOf(i) != ETimeCrystalDomain::Dendrite)
+                    W_in.row(i).setZero();
+        }
 
         // Initialize sparse reservoir weight matrix W_res
         typedef Eigen::Triplet<float> T;
@@ -86,7 +111,11 @@ public:
             {
                 if (SparseDist(Rng) < Cfg.Sparsity)
                 {
-                    Triplets.push_back(T(i, j, Dist(Rng)));
+                    const float Weight = Dist(Rng);
+                    if (!Cfg.bDomainWiring || TimeCrystalStructure::Connects(DomainOf(j), DomainOf(i)))
+                    {
+                        Triplets.push_back(T(i, j, Weight));
+                    }
                 }
             }
         }
@@ -100,6 +129,17 @@ public:
         Bias = Eigen::VectorXf::Zero(Cfg.ReservoirSize);
         for (int i = 0; i < Cfg.ReservoirSize; ++i)
             Bias(i) = Dist(Rng) * Cfg.BiasScaling;
+
+        // Per-unit leak rates
+        Leak = Eigen::VectorXf::Constant(Cfg.ReservoirSize, Cfg.LeakingRate);
+        if (Cfg.bScaleLeaks)
+        {
+            for (int i = 0; i < Cfg.ReservoirSize; ++i)
+            {
+                const int32 Scale = TimeCrystalStructure::CellOf(i, Cfg.ReservoirSize).Scale;
+                Leak(i) = TimeCrystalStructure::LeakForPeriod(TimeCrystalStructure::Scales[Scale] * Cfg.SlowestPeriod);
+            }
+        }
 
         // Initialize state to zero
         State = Eigen::VectorXf::Zero(Cfg.ReservoirSize);
@@ -126,7 +166,7 @@ public:
         Eigen::VectorXf NewState = PreAct.array().tanh().matrix();
 
         // Leaky integration
-        State = (1.0f - Cfg.LeakingRate) * State + Cfg.LeakingRate * NewState;
+        State = ((1.0f - Leak.array()) * State.array() + Leak.array() * NewState.array()).matrix();
 
         return State;
     }
@@ -143,6 +183,10 @@ public:
 
     /** Get reservoir size */
     int32 GetReservoirSize() const { return Cfg.ReservoirSize; }
+
+    const Eigen::MatrixXf& GetInputWeights() const { return W_in; }
+    const Eigen::SparseMatrix<float>& GetRecurrentWeights() const { return W_res; }
+    const Eigen::VectorXf& GetLeakRates() const { return Leak; }
 
     /** Check if initialized */
     bool IsInitialized() const { return bInitialized; }
@@ -166,6 +210,11 @@ public:
     }
 
 private:
+    ETimeCrystalDomain DomainOf(int32 Unit) const
+    {
+        return TimeCrystalStructure::CellOf(Unit, Cfg.ReservoirSize).Domain;
+    }
+
     void NormalizeSpectralRadius()
     {
         // Power iteration to estimate largest eigenvalue
@@ -188,6 +237,7 @@ private:
     Eigen::MatrixXf W_in;                    // Input weights
     Eigen::SparseMatrix<float> W_res;        // Sparse reservoir weights
     Eigen::VectorXf Bias;                    // Bias vector
+    Eigen::VectorXf Leak;                    // Leak rate of each unit
     Eigen::VectorXf State;                   // Current reservoir state
     bool bInitialized = false;
 };
