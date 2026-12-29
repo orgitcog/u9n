@@ -342,3 +342,7 @@ This documentation suite has been verified to be:
 - [📖 Main README](README.md)
 - [📚 E1 API Reference](docs/api/E1_FOUNDATION_API_REFERENCE.md)
 - [🏗️ E1 Architecture](docs/architecture/E1_FOUNDATION_ARCHITECTURE.md)
+
+### Specifications
+
+- `docs/eml/README.md` - EukaryoticML (EML) contract: cell-architecture to compute mapping, validator and 1.0.1 release
