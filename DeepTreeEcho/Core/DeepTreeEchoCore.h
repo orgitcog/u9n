@@ -436,6 +436,14 @@ public:
     UFUNCTION(BlueprintCallable, Category = "DeepTreeEcho|Learning")
     void ReceiveReward(float Reward);
 
+    /**
+     * Name the agent's current task or situation (0 to 15). Each keeps its own
+     * action weights, so learning one does not erase another. Call it when
+     * the task changes in a way the agent cannot sense.
+     */
+    UFUNCTION(BlueprintCallable, Category = "DeepTreeEcho|Learning")
+    void SetTaskContext(int32 Context);
+
     /** Let the agent sense a beat on its next pipeline tick (see bFollowBeat) */
     UFUNCTION(BlueprintCallable, Category = "DeepTreeEcho|Learning")
     void SignalBeat() { bBeatPending = true; }

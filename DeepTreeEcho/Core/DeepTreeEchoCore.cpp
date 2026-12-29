@@ -754,6 +754,15 @@ void UDeepTreeEchoCore::ReceiveReward(float Reward)
     AutonomyLoop->ReceiveReward(Reward);
 }
 
+void UDeepTreeEchoCore::SetTaskContext(int32 Context)
+{
+    if (!AutonomyLoop || !AutonomyLoop->IsInitialized() || !AutonomyLoop->SetContext(Context))
+    {
+        UE_LOG(LogTemp, Warning, TEXT("DTE Core: task context %d ignored (not running, or not in 0-%d)"),
+            Context, FAutonomyPipeline::MaxContexts - 1);
+    }
+}
+
 void UDeepTreeEchoCore::TickAutonomyPipeline(float DeltaTime)
 {
     if (!bEnableAutonomyPipeline || !AutonomyLoop || !AutonomyLoop->IsInitialized())

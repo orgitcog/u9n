@@ -75,11 +75,32 @@ struct FAutonomyPipelineConfig
     /** Beat-driven phase gain on the state the readout sees (off by default) */
     FTimeCrystalConfig TimeCrystalConfig;
 
+    /**
+     * Keep separate action weights per context (see SetContext), so that
+     * learning one task does not erase another. Following a beat counts as a
+     * context of its own. Without a beat or a SetContext call there is only
+     * one context, and this changes nothing.
+     */
+    bool bContextWeights = true;
+
     /** Membrane state dimension */
     int32 MembraneStateDim = 128;
 
-    /** Enable somatic-to-reservoir feedback */
-    bool bSomaticFeedback = true;
+    /**
+     * Feed the current emotion back into the reservoir input. Off by default:
+     * reward drives emotion, so action learning comes to rely on the reward
+     * it is receiving, and the agent fails or gets stuck when that stops.
+     * Emotion is computed and learned either way.
+     */
+    bool bSomaticFeedback = false;
+
+    /**
+     * Strength of the self-model's identity context in the reservoir input,
+     * 0 to 1, on input channels 24..31. Off by default: the context drifts as
+     * the self-model develops, and learned skills fail when their input
+     * drifts. The self-model is updated either way.
+     */
+    float IdentityMix = 0.0f;
 
     /** Enable humor modulation */
     bool bHumorEnabled = true;
@@ -315,12 +336,12 @@ public:
         int32 ExtDim = FMath::Min(32, (int32)ExternalInput.size());
         CombinedInput.head(ExtDim) = ExternalInput.head(ExtDim);
 
-        if (CoreSelf.IsInitialized())
+        if (Cfg.IdentityMix > 0.0f && CoreSelf.IsInitialized())
         {
-            Eigen::VectorXf Id = CoreSelf.GetIdentityContext(8);
-            int32 IdDim = FMath::Min(8, FMath::Min(ExtDim, (int32)Id.size()));
-            CombinedInput.head(IdDim) =
-                0.5f * CombinedInput.head(IdDim) + 0.5f * Id.head(IdDim);
+            constexpr int32 IdentityChannel = 24;  // clear of the sensing channels
+            const Eigen::VectorXf Id = CoreSelf.GetIdentityContext(8);
+            CombinedInput.segment(IdentityChannel, Id.size()) =
+                (1.0f - Cfg.IdentityMix) * CombinedInput.segment(IdentityChannel, Id.size()) + Cfg.IdentityMix * Id;
         }
 
         // Inject somatic feedback into reservoir input (last 6 dims)
@@ -337,6 +358,11 @@ public:
         // Run AAR cycle: Reservoir → Readout → Feedback → Reservoir
         const Eigen::VectorXf& PhaseGain = TimeCrystal.Step(ExternalInput);
         const bool bPhaseGain = TimeCrystal.IsEntrained();
+        if (Cfg.bContextWeights)
+        {
+            Readout.SelectContext(2 * TaskContext + (bPhaseGain ? 1 : 0), 0,
+                FMath::Min(NumActionOutputs, Cfg.ReadoutConfig.OutputDim));
+        }
         Eigen::VectorXf AAROutput = AARRelation.Step(
             CombinedInput, Reservoir, Readout, bPhaseGain ? &PhaseGain : nullptr);
 
@@ -549,6 +575,24 @@ public:
         return Advantage;
     }
 
+    /** Most task contexts SetContext accepts */
+    static constexpr int32 MaxContexts = 16;
+
+    /**
+     * Name the current task or situation (0 to MaxContexts - 1) from the next
+     * Tick on. Needed when two tasks look the same to the agent.
+     * @return false, changing nothing, if out of range
+     */
+    bool SetContext(int32 NewContext)
+    {
+        if (NewContext < 0 || NewContext >= MaxContexts)
+        {
+            return false;
+        }
+        TaskContext = NewContext;
+        return true;
+    }
+
     /** Exploration noise added to the action outputs on the last Tick() */
     const Eigen::VectorXf& GetLastExploration() const { return LastExploration; }
 
@@ -681,6 +725,7 @@ private:
     // State
     EAutonomyLevel CurrentAutonomy = EAutonomyLevel::L0_REACTIVE;
     FPipelineTelemetry Telemetry;
+    int32 TaskContext = 0;
     bool bInitialized = false;
 
     // Learning

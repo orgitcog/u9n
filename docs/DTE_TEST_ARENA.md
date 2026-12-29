@@ -58,15 +58,14 @@ While exploring, two things now keep the outputs in range (`FAutonomyPipelineCon
 
 **The cost:** noise now always affects the action, so reward while exploring is lower (0.85 against 0.91 for the old rule's successful seeds). With exploration off, the policy scores about the same as those seeds.
 
-This benchmark uses a stand-in reservoir and readout. `ArenaPipelineBenchmark.cpp` runs the same task on the production `FAutonomyPipeline`, which also mixes in identity context, somatic feedback and its own output:
+This benchmark uses a stand-in reservoir and readout. `ArenaPipelineBenchmark.cpp` runs the same task on the production `FAutonomyPipeline`:
 
-| Condition | Runs that learn | Reward at the end of training |
-|---|---|---|
-| 10 ticks/s, 50,000 ticks | 16 of 16 | 0.68 – 0.84 |
-| 60 ticks/s, 100,000 ticks (about 28 minutes) | 4 of 4 | 0.84 – 0.88 |
-| No learning | 0 of 4 | 0.00 |
+| Condition | Runs that learn | Reward, end of training | Reward, learning off |
+|---|---|---|---|
+| 10 ticks/s, 50,000 ticks | 8 of 8 | 0.86 – 0.87 | 0.86 – 0.88 |
+| 60 ticks/s, 100,000 ticks (about 28 minutes) | 4 of 4 | 0.87 – 0.88 | 0.83 – 0.89 |
 
-At 60 ticks/s, expect the reward to average 0.5–0.65 over the first 5.5 minutes.
+At 60 ticks/s, expect the reward to average about 0.86 over the first 5.5 minutes.
 
 The Unreal side has not been built or run yet.
 
@@ -78,17 +77,34 @@ Approach the target for half a cycle, then retreat from it for the other half. T
 
 **The oscillators.** `FTimeCrystalNode` multiplies each reservoir unit by a slow or fast oscillator that restarts on the beat. The periods keep the ratios of the nested scales in the time crystal neuron model. Without a beat it has no effect.
 
-Results (`ArenaRhythmBenchmark.cpp`, real pipeline, 10 ticks/s, 50,000 ticks, learning from reward only, final fifth). The settings were chosen on seeds 1 and 2; these seeds were held out:
+Results (`ArenaRhythmBenchmark.cpp`, real pipeline, 10 ticks/s, 50,000 ticks, learning from reward only, final fifth, one shared set of weights, held-out seeds 41–44):
 
-| Agent | Learning rate | Half cycle | Seeds | From scratch | After learning approach |
-|---|---|---|---|---|---|
-| Plain | 0.01 (default) | 12 | 11–14 | 0.00 | 0.00 – 0.03 |
-| Plain | 0.001 | 12 | 11–18 | 0.00 | 0.00 |
-| **Oscillators** | 0.001 | 12 | 11–18 | **0.71 – 0.85** | 0.64 – 0.83 |
-| Oscillators | 0.001 | 9 | 21–24 | 0.49 – 0.80 | 0.77 – 0.85 |
-| Oscillators | 0.001 | 17 | 21–24 | 0.00 – 0.70 | 0.77 – 0.87 |
+| Agent | Learning rate | From scratch | After learning approach |
+|---|---|---|---|
+| Plain | 0.01 (default) | 0.02 – 0.03 | 0.00 – 0.04 |
+| Plain | 0.001 | 0.00 | 0.50 – 0.59 in 3 seeds, 0.01 in 1 |
+| **Oscillators** | 0.001 | **0.83 – 0.90** | 0.83 – 0.90 |
 
-- **The plain agent's limit is the learning signal, not its memory.** Taught the right action directly, it reaches 0.81–0.82 (one seed). Told the phase on every tick, it learns from reward in 100,000 ticks (0.81 and 0.91, two seeds).
-- **Transfer:** at the main setting, learning approach first makes no clear difference (mean 0.76 against 0.78). It may help at other beats, but four seeds are too few to say.
-- **Forgetting:** the second task erases the first. In the 6 of 8 oscillator agents that had learned approach (0.71–0.82), it fell to between −0.01 and 0.25 afterwards.
-- **Freezing is risky:** with learning switched off after 30,000 ticks of approach, 4 of 12 agents scored near 0, although such agents recover while learning is on.
+Learning approach first helps the plain agent and makes no difference to the one with oscillators.
+
+## Keeping several skills
+
+`./arena_rhythm contexts` and `shared` teach three tasks in a row: approach, rhythm, and circling the target. Circling looks exactly like approaching to the agent, so game code has to name it (`SetTaskContext` on the core). Rewards below are with learning off, on held-out seeds 41–48:
+
+| Action weights | Approach: just learned → at the end | Rhythm | Circle |
+|---|---|---|---|
+| Shared by all tasks | 0.85–0.86 → **0.00–0.06** | 0.78–0.89 → 0.08–0.44 | 0.69–0.79 → 0.72–0.81 |
+| **One set per context (default)** | 0.85–0.86 → **0.85–0.87** | 0.76–0.92 → 0.61–0.83 | 0.68–0.81 → 0.68–0.80 |
+
+All 8 agents keep all three skills. It took two changes:
+- **Separate action weights per context.** Following a beat is a context of its own, and `SetTaskContext` names others. Until either happens there is a single context and nothing changes.
+- **Steady inputs.** Stored weights only help if the agent still senses the world the same way. Two inputs drifted, and are now off by default:
+  - **The self-model's identity context** (`IdentityMix`) was overwriting half of the channels for the agent's own speed and the target's direction. Moving it to unused channels was not enough.
+  - **Emotion feedback** (`bSomaticFeedback`). Reward drives emotion, so the agent learned to act on being rewarded, and failed or got stuck when rewards stopped.
+
+  Both are still computed, and can be turned back on in the pipeline configuration.
+
+**Limits**
+- The agent does not work out for itself which task it is in: that needs a beat or a `SetTaskContext` call.
+- Contexts share nothing, so each new one is learned from scratch.
+- Rhythm slips a little by the end (by up to 0.14).

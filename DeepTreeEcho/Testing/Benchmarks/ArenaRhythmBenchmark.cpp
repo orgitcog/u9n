@@ -7,11 +7,17 @@
 //   retained  reward on the approach task (learning off) before and after
 //             learning the rhythm task
 //
+// "shared" and "contexts" instead teach three tasks in a row (approach,
+// rhythm, circle) and test each with learning off, right after it was learned
+// and again at the end. "shared" uses one set of action weights for all;
+// "contexts" keeps one per context, as the pipeline does by default. Circling
+// looks the same to the agent as approaching, so it is named by SetContext.
+//
 // Agents: "plain" is the pipeline as shipped; "crystal" adds
 // FTimeCrystalNode, nested oscillators started by the beat.
 //
 // Build as ArenaPipelineBenchmark.cpp describes, with this file instead, then
-//   ./arena_rhythm plain|crystal [learning rate] [first seed] [seeds] [half cycle]
+//   ./arena_rhythm plain|crystal|shared|contexts [learning rate] [first seed] [seeds] [half cycle]
 
 #include "Core/AutonomyPipeline.h"
 #include "Core/ApproachReward.h"
@@ -39,11 +45,13 @@ constexpr float ReachRadius = 150.0f;
 constexpr int ApproachTicks = 30000;
 constexpr int RhythmTicks = 50000;
 constexpr int TestTicks = 3000;
+constexpr int CircleTicks = 30000;
+constexpr int CircleTargetTicks = 150;
 
 class FArena
 {
 public:
-    FArena(unsigned Seed, bool bCrystal, float LearningRate) : Rng(Seed * 7919u + 3u)
+    FArena(unsigned Seed, bool bCrystal, float LearningRate, bool bContexts) : Rng(Seed * 7919u + 3u)
     {
         // The pipeline draws its feedback weights from rand()
         static std::mutex InitMutex;
@@ -56,13 +64,15 @@ public:
         Cfg.BackupInterval = 0;
         Cfg.ReadoutConfig.RewardLearningRate = LearningRate;
         Cfg.TimeCrystalConfig.bEnabled = bCrystal;
+        Cfg.bContextWeights = bContexts;
         Pipeline.Initialize(Cfg);
         MoveTarget();
     }
 
     /** Run a task (HalfCycle 0 = approach); returns mean reward over the last LastTicks */
-    double Run(int HalfCycle, int Ticks, bool bLearn, int LastTicks)
+    double Run(int HalfCycle, int Ticks, bool bLearn, int LastTicks, bool bCircle = false)
     {
+        Pipeline.SetContext(bCircle ? 1 : 0);
         dte::FRhythmTask Rhythm(HalfCycle);
         PrevDist = -1.0f;
         float PrevDirection = 1.0f;
@@ -72,12 +82,16 @@ public:
             const float Dist = std::hypot(Tx - Ax, Ty - Ay);
             if (PrevDist >= 0.0f)
             {
-                const float Reward = PrevDirection * dte::ComputeApproachReward(PrevDist, Dist, MaxSpeed * Dt);
+                // Circle: the share of the last step that went around the target
+                const float Reward = bCircle
+                    ? std::clamp(((Ty - Ay) * StepX - (Tx - Ax) * StepY) / (std::max(1.0f, Dist) * MaxSpeed * Dt), -1.0f, 1.0f)
+                    : PrevDirection * dte::ComputeApproachReward(PrevDist, Dist, MaxSpeed * Dt);
                 if (bLearn) Pipeline.ReceiveReward(Reward);
                 if (t >= Ticks - LastTicks) Sum += Reward;
             }
             PrevDist = Dist;
-            if (Dist < ReachRadius)
+            // Circling never reaches the target, so move it now and then
+            if (Dist < ReachRadius || (bCircle && t % CircleTargetTicks == CircleTargetTicks - 1))
             {
                 MoveTarget();
                 PrevDist = -1.0f;
@@ -100,8 +114,11 @@ public:
             Vy = std::clamp(Action(1), -1.0f, 1.0f) * MaxSpeed;
             const float Speed = std::hypot(Vx, Vy);
             if (Speed > MaxSpeed) { Vx *= MaxSpeed / Speed; Vy *= MaxSpeed / Speed; }
+            const float OldX = Ax, OldY = Ay;
             Ax = std::clamp(Ax + Vx * Dt, -ArenaHalf, ArenaHalf);
             Ay = std::clamp(Ay + Vy * Dt, -ArenaHalf, ArenaHalf);
+            StepX = Ax - OldX;
+            StepY = Ay - OldY;
         }
         return Sum / LastTicks;
     }
@@ -116,7 +133,7 @@ private:
 
     FAutonomyPipeline Pipeline;
     std::mt19937 Rng;
-    float Ax = 0, Ay = 0, Vx = 0, Vy = 0, Tx = 0, Ty = 0, PrevDist = -1.0f;
+    float Ax = 0, Ay = 0, Vx = 0, Vy = 0, Tx = 0, Ty = 0, PrevDist = -1.0f, StepX = 0, StepY = 0;
 };
 
 struct FResult
@@ -129,16 +146,38 @@ FResult RunSeed(unsigned Seed, bool bCrystal, float LearningRate, int HalfCycle)
     constexpr int Fifth = RhythmTicks / 5;
     FResult R;
     {
-        FArena Fresh(Seed, bCrystal, LearningRate);
+        FArena Fresh(Seed, bCrystal, LearningRate, false);
         R.Scratch[0] = Fresh.Run(HalfCycle, Fifth, true, Fifth);
         R.Scratch[1] = Fresh.Run(HalfCycle, RhythmTicks - Fifth, true, Fifth);
     }
-    FArena Trained(Seed, bCrystal, LearningRate);
+    FArena Trained(Seed, bCrystal, LearningRate, false);
     Trained.Run(0, ApproachTicks, true, 1);
     R.Before = Trained.Run(0, TestTicks, false, TestTicks);
     R.Transfer[0] = Trained.Run(HalfCycle, Fifth, true, Fifth);
     R.Transfer[1] = Trained.Run(HalfCycle, RhythmTicks - Fifth, true, Fifth);
     R.After = Trained.Run(0, TestTicks, false, TestTicks);
+    return R;
+}
+
+struct FSequence
+{
+    double Learned[3], Final[3];  // approach, rhythm, circle
+};
+
+FSequence RunSequence(unsigned Seed, bool bContexts, float LearningRate, int HalfCycle)
+{
+    FArena Arena(Seed, true, LearningRate, bContexts);
+    auto Test = [&](int Task) {
+        return Arena.Run(Task == 1 ? HalfCycle : 0, TestTicks, false, TestTicks, Task == 2);
+    };
+    FSequence R;
+    Arena.Run(0, ApproachTicks, true, 1);
+    R.Learned[0] = Test(0);
+    Arena.Run(HalfCycle, RhythmTicks, true, 1);
+    R.Learned[1] = Test(1);
+    Arena.Run(0, CircleTicks, true, 1, true);
+    R.Learned[2] = Test(2);
+    for (int Task = 0; Task < 3; ++Task) R.Final[Task] = Test(Task);
     return R;
 }
 
@@ -152,6 +191,9 @@ int main(int argc, char** argv)
     const int NumSeeds = argc > 4 ? std::max(1, std::atoi(argv[4])) : 4;
     const int HalfCycle = argc > 5 ? std::max(1, std::atoi(argv[5])) : 12;
 
+    const bool bContexts = argc > 1 && std::strcmp(argv[1], "contexts") == 0;
+    const bool bSequence = bContexts || (argc > 1 && std::strcmp(argv[1], "shared") == 0);
+    std::vector<FSequence> Sequences(NumSeeds);
     std::vector<FResult> Results(NumSeeds);
     std::atomic<int> Next{0};
     std::vector<std::thread> Workers;
@@ -159,10 +201,27 @@ int main(int argc, char** argv)
     {
         Workers.emplace_back([&] {
             for (int i = Next++; i < NumSeeds; i = Next++)
-                Results[i] = RunSeed(static_cast<unsigned>(FirstSeed + i), bCrystal, LearningRate, HalfCycle);
+            {
+                const unsigned Seed = static_cast<unsigned>(FirstSeed + i);
+                if (bSequence) Sequences[i] = RunSequence(Seed, bContexts, LearningRate, HalfCycle);
+                else Results[i] = RunSeed(Seed, bCrystal, LearningRate, HalfCycle);
+            }
         });
     }
     for (std::thread& Worker : Workers) Worker.join();
+
+    if (bSequence)
+    {
+        std::printf("%s weights, learning rate %g: reward with learning off\n", bContexts ? "per-context" : "shared", LearningRate);
+        std::printf("seed  just learned: approach rhythm circle   at the end: approach rhythm circle\n");
+        for (int i = 0; i < NumSeeds; ++i)
+        {
+            const FSequence& R = Sequences[i];
+            std::printf("%4d  %22.3f %6.3f %6.3f %22.3f %6.3f %6.3f\n", FirstSeed + i, R.Learned[0], R.Learned[1],
+                        R.Learned[2], R.Final[0], R.Final[1], R.Final[2]);
+        }
+        return 0;
+    }
 
     std::printf("%s, learning rate %g, half cycle %d ticks\n", bCrystal ? "crystal" : "plain", LearningRate, HalfCycle);
     std::printf("seed  rhythm scratch: early final  after approach: early final  approach: before after\n");

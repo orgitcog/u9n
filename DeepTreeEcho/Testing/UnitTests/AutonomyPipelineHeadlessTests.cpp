@@ -134,6 +134,7 @@ TEST(TimeCrystalNodeTest, PipelineIsUnchangedUntilABeatArrives)
     auto Run = [](bool bEnabled, int32 BeatAt) {
         FAutonomyPipelineConfig Cfg = FAutonomyPipelineConfig::Default();
         Cfg.TimeCrystalConfig.bEnabled = bEnabled;
+        Cfg.bContextWeights = false;  // test the gains alone
         FAutonomyPipeline Pipeline;
         std::srand(3);
         Pipeline.Initialize(Cfg);
@@ -165,4 +166,65 @@ TEST(RhythmTaskTest, AlternatesDirectionWithOneBeatPerCycle)
     Off.Advance();
     EXPECT_FALSE(Off.IsBeat());
     EXPECT_EQ(Off.Direction(), 1.0f);
+}
+
+// Learning in one context must leave another's action weights untouched
+TEST(ContextWeightsTest, LearningInOneContextDoesNotChangeAnother)
+{
+    auto Pipeline = MakePipeline(0.3f);
+    auto Train = [&](int32 Context) {
+        EXPECT_TRUE(Pipeline->SetContext(Context));
+        for (int32 t = 0; t < 10; ++t)
+        {
+            Pipeline->Tick(TestInput(t));
+            Pipeline->ReceiveReward(t % 2 ? 1.0f : -1.0f);
+        }
+        return Eigen::MatrixXf(
+            Pipeline->GetReadout().GetWeights().topRows(FAutonomyPipeline::NumActionOutputs));
+    };
+    const Eigen::MatrixXf First = Train(0);
+    const float FirstBaseline = Pipeline->GetReadout().GetRewardBaseline();
+    const Eigen::MatrixXf Second = Train(1);
+    EXPECT_GT(First.norm(), 0.0f);
+    EXPECT_GT((First - Second).norm(), 0.0f);
+
+    Pipeline->SetContext(0);
+    Pipeline->Tick(TestInput(0));
+    EXPECT_TRUE(Pipeline->GetReadout().GetWeights().topRows(FAutonomyPipeline::NumActionOutputs) == First);
+    EXPECT_EQ(Pipeline->GetReadout().GetRewardBaseline(), FirstBaseline);
+}
+
+TEST(ContextWeightsTest, NewContextStartsUntrainedAndKeepsOtherOutputs)
+{
+    auto Pipeline = MakePipeline(0.0f);
+    Pipeline->GetReadout().SetWeights(Eigen::MatrixXf::Constant(30, 512, 0.01f));
+    Pipeline->SetContext(3);
+    Pipeline->Tick(TestInput(0));
+    const Eigen::MatrixXf& W = Pipeline->GetReadout().GetWeights();
+    EXPECT_EQ(W.topRows(FAutonomyPipeline::NumActionOutputs).norm(), 0.0f);
+    EXPECT_GT(W.bottomRows(14).norm(), 0.0f);  // emotion and style are shared
+}
+
+TEST(ContextWeightsTest, RejectsContextsOutOfRange)
+{
+    auto Pipeline = MakePipeline(0.0f);
+    EXPECT_FALSE(Pipeline->SetContext(-1));
+    EXPECT_FALSE(Pipeline->SetContext(FAutonomyPipeline::MaxContexts));
+    EXPECT_TRUE(Pipeline->SetContext(FAutonomyPipeline::MaxContexts - 1));
+}
+
+TEST(ContextWeightsTest, FollowingABeatIsItsOwnContext)
+{
+    FAutonomyPipelineConfig Cfg = FAutonomyPipelineConfig::Default();
+    Cfg.TimeCrystalConfig.bEnabled = true;
+    FAutonomyPipeline Pipeline;
+    Pipeline.Initialize(Cfg);
+    Pipeline.Tick(Eigen::VectorXf::Zero(32));
+    EXPECT_EQ(Pipeline.GetReadout().GetContext(), 0);
+    Eigen::VectorXf Beat = Eigen::VectorXf::Zero(32);
+    Beat(Cfg.TimeCrystalConfig.BeatChannel) = 1.0f;
+    Pipeline.Tick(Beat);
+    EXPECT_EQ(Pipeline.GetReadout().GetContext(), 1);
+    for (int32 t = 0; t < 50; ++t) Pipeline.Tick(Eigen::VectorXf::Zero(32));
+    EXPECT_EQ(Pipeline.GetReadout().GetContext(), 0);
 }

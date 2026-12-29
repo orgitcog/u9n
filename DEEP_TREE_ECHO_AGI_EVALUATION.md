@@ -11,6 +11,12 @@
 - **There is still no evidence of general intelligence.** What is shown is one simple, reactive skill, learned from a dense reward.
 - **Nothing has run in Unreal.** There is no toolchain here, and CI is blocked by a billing lock.
 
+> **Update, 2026-12-29: forgetting is fixed, for tasks the agent is told apart.** Taught three tasks in a row, 8 of 8 held-out agents keep all three (0.61 or better with learning off). With shared weights the first falls to 0.00–0.06.
+> - It took separate action weights per context, and removing two drifting inputs from action learning: the self-model's identity context and emotion feedback. Both are still computed, but no longer influence actions by default.
+> - That also cleared up results reported below. The original task now reaches 0.86–0.88 in 12 of 12 runs, with much faster training, and frozen agents no longer get stuck (0.83–0.89).
+> - The agent does not recognise by itself which task it faces. A beat or the game must tell it.
+> - The next note was written before this fix. Its forgetting, freezing and "cannot learn it" results no longer hold.
+>
 > **Update, 2026-12-29: a second task (after the scores below were set).** Details in `docs/DTE_TEST_ARENA.md`.
 > - **The agent as evaluated below cannot learn it.** The rhythm task (approach, then retreat, on one beat per cycle) scores 0.00 in 12 of 12 runs, at two learning rates.
 > - **With nested oscillators it can.** `FTimeCrystalNode`, off by default, reaches 0.71–0.85 in 8 of 8 held-out seeds.
