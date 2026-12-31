@@ -1,60 +1,60 @@
-# Unreal Engine Git LFS Configuration
-# Large binary files should be tracked with Git LFS
+# Unreal Engine Git attributes
+# Git LFS is not used in this repository: binary files are committed directly
 
 # Unreal Engine Asset Files
-*.uasset filter=lfs diff=lfs merge=lfs -text
-*.umap filter=lfs diff=lfs merge=lfs -text
-*.upk filter=lfs diff=lfs merge=lfs -text
-*.udk filter=lfs diff=lfs merge=lfs -text
+*.uasset binary
+*.umap binary
+*.upk binary
+*.udk binary
 
 # Texture Files
-*.tga filter=lfs diff=lfs merge=lfs -text
-*.png filter=lfs diff=lfs merge=lfs -text
-*.jpg filter=lfs diff=lfs merge=lfs -text
-*.jpeg filter=lfs diff=lfs merge=lfs -text
-*.bmp filter=lfs diff=lfs merge=lfs -text
-*.psd filter=lfs diff=lfs merge=lfs -text
-*.exr filter=lfs diff=lfs merge=lfs -text
-*.hdr filter=lfs diff=lfs merge=lfs -text
+*.tga binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.bmp binary
+*.psd binary
+*.exr binary
+*.hdr binary
 
 # Audio Files
-*.wav filter=lfs diff=lfs merge=lfs -text
-*.mp3 filter=lfs diff=lfs merge=lfs -text
-*.ogg filter=lfs diff=lfs merge=lfs -text
-*.flac filter=lfs diff=lfs merge=lfs -text
+*.wav binary
+*.mp3 binary
+*.ogg binary
+*.flac binary
 
 # Video Files
-*.mp4 filter=lfs diff=lfs merge=lfs -text
-*.mov filter=lfs diff=lfs merge=lfs -text
-*.avi filter=lfs diff=lfs merge=lfs -text
-*.wmv filter=lfs diff=lfs merge=lfs -text
+*.mp4 binary
+*.mov binary
+*.avi binary
+*.wmv binary
 
 # 3D Model Files
-*.fbx filter=lfs diff=lfs merge=lfs -text
-*.obj filter=lfs diff=lfs merge=lfs -text
-*.blend filter=lfs diff=lfs merge=lfs -text
-*.mb filter=lfs diff=lfs merge=lfs -text
-*.ma filter=lfs diff=lfs merge=lfs -text
+*.fbx binary
+*.obj binary
+*.blend binary
+*.mb binary
+*.ma binary
 
 # Animation Files
-*.anim filter=lfs diff=lfs merge=lfs -text
+*.anim binary
 
 # Substance Files
-*.sbs filter=lfs diff=lfs merge=lfs -text
-*.sbsar filter=lfs diff=lfs merge=lfs -text
+*.sbs binary
+*.sbsar binary
 
 # Archive Files
-*.zip filter=lfs diff=lfs merge=lfs -text
-*.rar filter=lfs diff=lfs merge=lfs -text
-*.7z filter=lfs diff=lfs merge=lfs -text
+*.zip binary
+*.rar binary
+*.7z binary
 
 # DLL and Binary Files
-*.dll filter=lfs diff=lfs merge=lfs -text
-*.exe filter=lfs diff=lfs merge=lfs -text
-*.so filter=lfs diff=lfs merge=lfs -text
-*.dylib filter=lfs diff=lfs merge=lfs -text
+*.dll binary
+*.exe binary
+*.so binary
+*.dylib binary
 
-# Text-based files (not LFS)
+# Text-based files
 *.cpp text
 *.h text
 *.hpp text
@@ -74,6 +74,3 @@
 *.hpp text eol=lf
 *.sh text eol=lf
 *.bat text eol=crlf
-
-# Vendored third-party sources are committed as plain files, not Git LFS
-ReservoirEcho/external/** -filter !diff !merge

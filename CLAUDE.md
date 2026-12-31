@@ -133,6 +133,9 @@ Execution contexts follow rooted tree enumeration:
 - Configuration via `EditAnywhere` properties
 - Tick-based processing in `TickComponent`
 
+### Version Control
+- **Never use Git LFS.** Do not add `filter=lfs` rules to `.gitattributes`, run `git lfs track`, or migrate files to LFS. Commit binary files (images, audio, Unreal assets) directly as ordinary files.
+
 ### Dependencies
 - **Unreal Engine 5.x** - Core engine (5.5 or earlier for MetaHuman DNA)
 - **Eigen 3.4.0** - Linear algebra (in `ReservoirEcho/external/`)
