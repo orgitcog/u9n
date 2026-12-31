@@ -27,6 +27,7 @@
 #include "Self/Persona/Backup/IdentityCoreMLP.h"
 #include "Self/Persona/Backup/PersonaBackupRestore.h"
 #include "Self/CoreSelfEngine.h"
+#include "Core/EnergyBudget.h"
 #include <Eigen/Dense>
 #include <random>
 
@@ -133,6 +134,9 @@ struct FAutonomyPipelineConfig
      */
     float ActionLimit = 1.0f;
 
+    /** Limited energy for acting and learning (prototype, off by default) */
+    dte::FEnergyBudgetConfig EnergyConfig;
+
     /** Seed for the exploration noise */
     uint32 ExplorationSeed = 0x5eed;
 
@@ -228,6 +232,12 @@ struct FPipelineTelemetry
 
     /** Membrane object count */
     int32 MembraneObjects = 0;
+
+    /** ATP/ADP ratio of the energy budget (5 at rest, and when it is off) */
+    float EnergyRatio = 5.0f;
+
+    /** Share of full effort the energy budget allows, 0 to 1 */
+    float Vigor = 1.0f;
 };
 
 /**
@@ -320,6 +330,8 @@ public:
         LastExploration = Eigen::VectorXf::Zero(
             FMath::Min(NumActionOutputs, Cfg.ReadoutConfig.OutputDim));
         ExplorationRng.seed(Cfg.ExplorationSeed);
+        Energy.Initialize(Cfg.EnergyConfig);
+        LastLearning = 0.0f;
 
         Cfg.bSelfModificationEnabled =
             Cfg.bSelfModificationEnabled ||
@@ -475,8 +487,14 @@ public:
         // Assess and potentially advance autonomy level
         AssessAutonomyLevel(SelfImage);
 
+        SpendEnergy(AAROutput);
         return AAROutput;
     }
+
+    /** Time between Ticks, for the energy budget. Default 0.1 s. */
+    void SetDeltaSeconds(float Seconds) { DeltaSeconds = Seconds; }
+
+    const dte::FEnergyBudget& GetEnergy() const { return Energy; }
 
     /** Get current telemetry */
     const FPipelineTelemetry& GetTelemetry() const { return Telemetry; }
@@ -582,7 +600,10 @@ public:
             TrainReadout(Appraisal, EmotionOutputOffset);
         }
 
-        const float Advantage = Readout.UpdateFromReward(LastReadoutState, LastExploration, Reward, 0);
+        // Learning takes energy too: a tired agent takes smaller steps
+        LastLearning = Energy.GetVigor();
+        const float Advantage = Readout.UpdateFromReward(
+            LastReadoutState, LastLearning * LastExploration, Reward, 0);
         if (Cfg.ActionExplorationStd > 0.0f && Cfg.ActionLimit > 0.0f)
         {
             Readout.LimitOutputRows(LastReadoutState, Cfg.ActionLimit, 0,
@@ -617,6 +638,28 @@ public:
     static constexpr int32 EmotionOutputOffset = 16;
 
 private:
+
+    /**
+     * Scale the returned actions to what the energy budget allows, and charge
+     * for them and for the learning since the last Tick. The readout's own
+     * output, which learning credits, is not scaled.
+     */
+    void SpendEnergy(Eigen::VectorXf& Output)
+    {
+        if (!Cfg.EnergyConfig.bEnabled)
+        {
+            return;
+        }
+        const int32 NumActions = FMath::Min(NumActionOutputs, static_cast<int32>(Output.size()));
+        const float Vigor = Energy.GetVigor();
+        Output.head(NumActions) *= Vigor;
+        // Effort is movement (actions 0 and 1); its cost grows with speed squared
+        const float Effort = Output.head(FMath::Min(2, NumActions)).squaredNorm();
+        Energy.Step(Effort, LastLearning, DeltaSeconds);
+        LastLearning = 0.0f;
+        Telemetry.EnergyRatio = Energy.GetRatio();
+        Telemetry.Vigor = Energy.GetVigor();
+    }
 
     void WireDispatchSlots()
     {
@@ -742,6 +785,9 @@ private:
     EAutonomyLevel CurrentAutonomy = EAutonomyLevel::L0_REACTIVE;
     FPipelineTelemetry Telemetry;
     int32 TaskContext = 0;
+    dte::FEnergyBudget Energy;
+    float LastLearning = 0.0f;  // since the last Tick, 0 to 1
+    float DeltaSeconds = 0.1f;
     bool bInitialized = false;
 
     // Learning

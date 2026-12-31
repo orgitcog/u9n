@@ -317,6 +317,14 @@ public:
     bool bUseTimeCrystalStructure = false;
 
     /**
+     * Prototype: limited energy for acting and learning. The agent tires when
+     * it moves or learns, and saves energy when it runs low, so it moves more
+     * slowly. Scales OnActionIntent's actions too. Read at initialization.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DeepTreeEcho|Energy")
+    bool bUseEnergyBudget = false;
+
+    /**
      * Move the owning pawn from action preferences 0 (forward) and 1 (right)
      * through AddMovementInput. Off by default: game code usually binds
      * OnActionIntent instead.
@@ -455,6 +463,10 @@ public:
     /** Let the agent sense a beat on its next pipeline tick (see bFollowBeat) */
     UFUNCTION(BlueprintCallable, Category = "DeepTreeEcho|Learning")
     void SignalBeat() { bBeatPending = true; }
+
+    /** Energy left, as an ATP/ADP ratio: 5 rested (or no budget), 2 low, 1 exhausted */
+    UFUNCTION(BlueprintPure, Category = "DeepTreeEcho|Energy")
+    float GetEnergyRatio() const;
 
     // ========================================
     // PUBLIC API - 4E COGNITION

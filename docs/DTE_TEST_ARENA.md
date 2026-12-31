@@ -138,3 +138,28 @@ The oscillators above use only the model's nine time scales, over one mixed pool
 - **The parts hurt in combination.** Alone, each ends close to the simple version, though oscillators and wiring learn more slowly.
 - **A likely reason, not tested:** at this tick rate, 42% of the units have a time scale too fast to oscillate, so fewer units carry the beat.
 - **Leaks look useful on their own.** They also learned the approach task slightly faster in all six seeds (0.85–0.87 against 0.81–0.83 in ticks 1,000–3,000). That is a small effect on one task, so it is off by default too.
+
+## Energy budget (prototype, off)
+
+With `bUseEnergyBudget` on the core, the agent has limited energy (`EnergyBudget.h`, feature F4.4.1). It follows the ATP supply and demand protocol of the [EukaryoticML contract](eml/README.md):
+
+- **Costs:** staying alive, moving (speed squared) and learning turn ATP into ADP. Recovery speeds up as ADP builds up.
+- **Saving energy:** below an ATP/ADP ratio of 2, the agent moves and learns less, down to nothing at 1.
+- **Forced rest:** at 1 it stops until it is back at 2. Saving energy keeps it from getting there.
+
+The ratios (5 rested, 2 alarm, 1 crisis) are the contract's. The costs and the recovery rate are not: they were chosen so that full speed lasts about ten seconds. The contract's slow adaptation, growing more mitochondria under repeated load, is not modelled.
+
+**Approach task**, `arena_pipeline 20000 8 61 10 <mode>`, held-out seeds 61–68, mean of the last fifth of training. "Ignores it" runs at full effort until forced to rest. Accuracy is progress divided by distance moved, so it measures skill whatever the speed.
+
+| Agent | Reward | Speed | Accuracy | Time in forced rest |
+|---|---|---|---|---|
+| No budget | 0.86 | 0.92 | 0.94 | – |
+| Budget, ignores it | 0.32 | 0.35 | 0.92 | 61% |
+| Budget, saves energy | 0.50 | 0.55 | 0.92 | 0% |
+
+- **The skill survives.** The agent is slower, but aims almost as well as without a budget.
+- **Saving energy pays when effort is expensive.** Speed costs energy by its square, so a steady pace covers more ground than sprinting and resting. At twice the movement cost the gap widens (0.38 against 0.16, 4 seeds).
+- **It is too cautious when effort is cheap.** At half the cost the two are nearly even while learning (0.65 against 0.62, 4 seeds). With learning off, full effort is sustainable, and the agent that ignores its budget does better (0.84 against 0.71).
+- **The agent does not learn to pace itself.** Saving energy is a built-in rule. The agent does not sense its energy, and it learns from immediate reward only, so it cannot see that sprinting now costs speed later.
+
+Only the approach task was tested. The size of the gaps depends on the chosen rates and on the forced-rest rule.
