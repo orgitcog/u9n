@@ -341,3 +341,81 @@ TEST(TimeCrystalStructureTest, WholePipelineRunsAndLearnsWithIt)
     }
     EXPECT_GT(Pipeline.GetReadout().GetWeights().topRows(FAutonomyPipeline::NumActionOutputs).norm(), 0.0f);
 }
+
+TEST(EnergyBudgetTest, RestsAtTheContractRatioAndDependsOnlyOnElapsedTime)
+{
+    dte::FEnergyBudgetConfig Cfg;
+    Cfg.bEnabled = true;
+    dte::FEnergyBudget Idle, Fine, Coarse;
+    for (dte::FEnergyBudget* E : {&Idle, &Fine, &Coarse}) E->Initialize(Cfg);
+    Idle.Step(0.0f, 0.0f, 1000.0f);
+    EXPECT_NEAR(Idle.GetRatio(), 5.0f, 0.01f);
+    EXPECT_NEAR(Idle.GetEnergyCharge(), 0.917f, 0.001f);  // contract: healthy is 0.85-0.95
+
+    for (int32 i = 0; i < 100; ++i) Fine.Step(1.0f, 1.0f, 0.05f);
+    Coarse.Step(1.0f, 1.0f, 5.0f);
+    EXPECT_NEAR(Fine.GetAtp(), Coarse.GetAtp(), 1e-4f);
+    EXPECT_LT(Fine.GetRatio(), 5.0f);
+
+    const float Before = Fine.GetAtp();
+    Fine.Step(1.0f, 1.0f, 0.0f);
+    Fine.Step(1.0f, 1.0f, -1.0f);
+    Fine.Step(1.0f, 1.0f, std::nanf(""));
+    EXPECT_EQ(Fine.GetAtp(), Before);
+}
+
+TEST(EnergyBudgetTest, RegulationAvoidsTheForcedRest)
+{
+    for (const bool bRegulate : {false, true})
+    {
+        dte::FEnergyBudgetConfig Cfg;
+        Cfg.bEnabled = true;
+        Cfg.bRegulate = bRegulate;
+        dte::FEnergyBudget Energy;
+        Energy.Initialize(Cfg);
+        bool bRested = false, bRecovered = false;
+        for (int32 t = 0; t < 2000; ++t)
+        {
+            const bool bWasResting = Energy.IsResting();
+            const float Vigor = Energy.GetVigor();
+            Energy.Step(Vigor * Vigor, Vigor, 0.1f);
+            bRested |= Energy.IsResting();
+            if (bWasResting && !Energy.IsResting())
+            {
+                bRecovered = true;
+                EXPECT_GE(Energy.GetRatio(), Cfg.AlarmRatio - 0.01f);
+            }
+        }
+        EXPECT_EQ(bRested, !bRegulate);
+        EXPECT_EQ(bRecovered, !bRegulate);
+    }
+}
+
+TEST(EnergyBudgetTest, PipelineTiresOnlyWithTheBudgetOn)
+{
+    auto Run = [](bool bEnabled)
+    {
+        FAutonomyPipelineConfig Cfg = FAutonomyPipelineConfig::Default();
+        Cfg.ActionExplorationStd = 0.3f;
+        Cfg.EnergyConfig.bEnabled = bEnabled;
+        auto Pipeline = std::make_unique<FAutonomyPipeline>();
+        std::srand(1);
+        Pipeline->Initialize(Cfg);
+        // Teach it to move at full speed, so that it uses energy
+        for (int32 t = 0; t < 400; ++t)
+        {
+            EXPECT_TRUE(Pipeline->Tick(TestInput(t)).allFinite());
+            Pipeline->TrainReadout(Eigen::VectorXf::Constant(2, 0.7f));
+            Pipeline->ReceiveReward(0.0f);
+        }
+        return Pipeline;
+    };
+    const auto Free = Run(false);
+    EXPECT_EQ(Free->GetTelemetry().EnergyRatio, 5.0f);
+    EXPECT_EQ(Free->GetTelemetry().Vigor, 1.0f);
+
+    const auto Tired = Run(true);
+    EXPECT_LT(Tired->GetTelemetry().EnergyRatio, 2.0f);
+    EXPECT_LT(Tired->GetTelemetry().Vigor, 1.0f);
+    EXPECT_FALSE(Tired->GetEnergy().IsResting());
+}

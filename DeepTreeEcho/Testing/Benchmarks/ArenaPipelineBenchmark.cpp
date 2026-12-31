@@ -17,11 +17,16 @@
 //     DeepTreeEcho/Testing/Benchmarks/ArenaPipelineBenchmark.cpp \
 //     DeepTreeEcho/Streams/IonDevice/ion-device-unit.cpp \
 //     ThirdParty/npu/npu/fhp/virtual-device.cpp -o arena_pipeline
-//   ./arena_pipeline [ticks] [seeds] [first seed] [ticks per second] [off]
+//   ./arena_pipeline [ticks] [seeds] [first seed] [ticks per second] [mode] [action cost]
 //
 // After training, two test phases run without rewards (noise stays on): the
 // same task, then a target moving at 200 cm/s, which was never trained on.
-// "off" runs without rewards, as a no-learning baseline.
+// Modes:
+//   learn      (default) no energy budget
+//   off        no rewards, as a no-learning baseline
+//   exhaust    energy budget; full effort until the crisis, then forced rest
+//   regulate   energy budget; the agent saves energy below the alarm ratio
+// "accuracy" is progress / distance moved: skill, whatever the speed.
 
 #include "Core/AutonomyPipeline.h"
 #include "Core/RuntimeSensing.h"
@@ -32,6 +37,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <random>
 #include <thread>
@@ -47,8 +53,14 @@ constexpr float TestTargetSpeed = 200.0f;
 constexpr float TestSeconds = 300.0f;
 constexpr float SenseRadius = 10000.0f;  // ADTETestArenaAgent's Core->SenseRadius
 
+// Energy budget, set once in main
+dte::FEnergyBudgetConfig GEnergy;
+
 struct FResult
 {
+    double Moved[2] = {};   // mean speed / MaxSpeed: last fifth, static test
+    double Resting = 0.0;   // share of the last fifth spent in forced rest
+    double Atp = 0.0;       // mean ATP share in the last fifth
     double Reward[5] = {};  // mean reward in each fifth of the run
     double Test[2] = {};    // mean reward without learning: static, moving target
     int LateReaches = 0;
@@ -70,7 +82,9 @@ FResult Run(int Ticks, unsigned Seed, float Dt, bool bLearn)
         Cfg.ExplorationSeed = Seed * 31u + 7u;
         Cfg.ActionExplorationStd = 0.3f;  // ADTETestArenaAgent::ExplorationStd
         Cfg.BackupInterval = 0;
+        Cfg.EnergyConfig = GEnergy;
         Pipeline.Initialize(Cfg);
+        Pipeline.SetDeltaSeconds(Dt);
     }
 
     std::mt19937 Rng(Seed * 7919u + 3u);
@@ -143,6 +157,17 @@ FResult Run(int Ticks, unsigned Seed, float Dt, bool bLearn)
         Vy = std::clamp(Action(1), -1.0f, 1.0f) * MaxSpeed;
         const float Speed = std::hypot(Vx, Vy);
         if (Speed > MaxSpeed) { Vx *= MaxSpeed / Speed; Vy *= MaxSpeed / Speed; }
+        if (PrevDist >= 0.0f)  // the ticks that earn a reward
+        {
+            const double Moved = std::hypot(Vx, Vy) / MaxSpeed;
+            if (Phase == 1) Out.Moved[1] += Moved / TestTicks;
+            else if (Phase == 0 && t >= LateStart) Out.Moved[0] += Moved / (Ticks - LateStart);
+        }
+        if (Phase == 0 && t >= LateStart)
+        {
+            Out.Resting += Pipeline.GetEnergy().IsResting() ? 1.0 / (Ticks - LateStart) : 0.0;
+            Out.Atp += Pipeline.GetEnergy().GetAtp() / (Ticks - LateStart);
+        }
         Ax = std::clamp(Ax + Vx * Dt, -ArenaHalf, ArenaHalf);
         Ay = std::clamp(Ay + Vy * Dt, -ArenaHalf, ArenaHalf);
         if (t >= LateStart && Phase == 0 && (std::fabs(Ax) >= ArenaHalf - 1e-3f || std::fabs(Ay) >= ArenaHalf - 1e-3f))
@@ -162,7 +187,11 @@ int main(int argc, char** argv)
     const int NumSeeds = argc > 2 ? std::max(1, std::atoi(argv[2])) : 10;
     const int FirstSeed = argc > 3 ? std::atoi(argv[3]) : 1;
     const float Rate = argc > 4 ? std::max(1.0, std::atof(argv[4])) : 10.0f;
-    const bool bLearn = argc <= 5;
+    const char* Mode = argc > 5 ? argv[5] : "learn";
+    const bool bLearn = std::strcmp(Mode, "off") != 0;
+    GEnergy.bRegulate = std::strcmp(Mode, "regulate") == 0;
+    GEnergy.bEnabled = GEnergy.bRegulate || std::strcmp(Mode, "exhaust") == 0;
+    if (argc > 6) GEnergy.ActionCost = static_cast<float>(std::atof(argv[6]));
 
     std::vector<FResult> Results(NumSeeds);
     std::atomic<int> Next{0};
@@ -177,13 +206,14 @@ int main(int argc, char** argv)
     }
     for (std::thread& Worker : Workers) Worker.join();
 
-    std::printf("FAutonomyPipeline arena approach: %d ticks at %.0f/s, %s\n", Ticks, Rate, bLearn ? "learning" : "no learning");
-    std::printf("seed  reward by fifth of the run          reaches/min (last)  wall share (last)  test static  test moving\n");
+    std::printf("FAutonomyPipeline arena approach: %d ticks at %.0f/s, %s\n", Ticks, Rate, Mode);
+    std::printf("seed  reward by fifth of the run          reaches/min (last)  wall share (last)  test static  test moving  accuracy (last, test)  speed (last)  resting   ATP\n");
     for (int i = 0; i < NumSeeds; ++i)
     {
         const FResult& R = Results[i];
-        std::printf("%4d  %6.3f %6.3f %6.3f %6.3f %6.3f  %18.1f  %17.2f  %11.3f  %11.3f\n", FirstSeed + i, R.Reward[0], R.Reward[1],
-                    R.Reward[2], R.Reward[3], R.Reward[4], 60.0 * R.LateReaches / R.LateSeconds, R.LateWall, R.Test[0], R.Test[1]);
+        std::printf("%4d  %6.3f %6.3f %6.3f %6.3f %6.3f  %18.1f  %17.2f  %11.3f  %11.3f  %14.3f %7.3f  %12.2f  %7.2f  %4.2f\n", FirstSeed + i, R.Reward[0], R.Reward[1],
+                    R.Reward[2], R.Reward[3], R.Reward[4], 60.0 * R.LateReaches / R.LateSeconds, R.LateWall, R.Test[0], R.Test[1],
+                    R.Reward[4] / std::max(1e-9, R.Moved[0]), R.Test[0] / std::max(1e-9, R.Moved[1]), R.Moved[0], R.Resting, R.Atp);
     }
     return 0;
 }

@@ -142,6 +142,7 @@ void UDeepTreeEchoCore::InitializeSystem()
         {
             PipelineConfig.UseTimeCrystalStructure();
         }
+        PipelineConfig.EnergyConfig.bEnabled = bUseEnergyBudget;
         AutonomyLoop->Initialize(PipelineConfig);
     }
     if (Autognosis)
@@ -758,6 +759,11 @@ void UDeepTreeEchoCore::ReceiveReward(float Reward)
     AutonomyLoop->ReceiveReward(Reward);
 }
 
+float UDeepTreeEchoCore::GetEnergyRatio() const
+{
+    return AutonomyLoop ? AutonomyLoop->GetTelemetry().EnergyRatio : FPipelineTelemetry().EnergyRatio;
+}
+
 void UDeepTreeEchoCore::SetTaskContext(int32 Context)
 {
     if (!AutonomyLoop || !AutonomyLoop->IsInitialized() || !AutonomyLoop->SetContext(Context))
@@ -793,6 +799,7 @@ void UDeepTreeEchoCore::TickAutonomyPipeline(float DeltaTime)
         bBeatPending = false;
     }
 
+    AutonomyLoop->SetDeltaSeconds(DeltaTime);
     const Eigen::VectorXf Output = AutonomyLoop->Tick(Input);
     ++AutonomyCycleCounter;
 

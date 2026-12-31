@@ -11,6 +11,8 @@
 - **There is still no evidence of general intelligence.** What is shown is one simple, reactive skill, learned from a dense reward.
 - **Nothing has run in Unreal.** There is no toolchain here, and CI is blocked by a billing lock.
 
+> **Update, 2026-12-31: a prototype energy budget was added, off by default.** With limited energy the agent still learns the approach task and aims almost as well, but moves more slowly. A built-in rule that saves energy beats running to exhaustion when effort is expensive, and is too cautious when it is cheap. The agent does not learn to pace itself (`docs/DTE_TEST_ARENA.md`). No scores change.
+>
 > **Update, 2026-12-29: the full [3,4,3,3] time crystal structure was built and does not help.** On the rhythm task it learns more slowly than the simple oscillators and ended stuck in 3 of 18 runs, against 0 of 18. It is available but off (`docs/DTE_TEST_ARENA.md`). No scores change.
 >
 > **Update, 2026-12-29: forgetting is fixed, for tasks the agent is told apart.** Taught three tasks in a row, 8 of 8 held-out agents keep all three (0.61 or better with learning off). With shared weights the first falls to 0.00–0.06.
