@@ -3,14 +3,18 @@
 #include "CoreMinimal.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimInstance.h"
+#include "Avatar/AvatarEmotionalState.h"
 #include "Avatar3DComponentEnhanced.generated.h"
 
 class UDTELanguageModelBridge;
 
 /**
  * Enhanced 3D Avatar Component for Deep Tree Echo
- * Implements super-hot-girl aesthetic and hyper-chaotic behavior patterns
- * Integrates with cognitive systems for emergent personality expression
+ * Implements super-hot-girl aesthetic rendering.
+ *
+ * The emotion shown is the last one chosen by the character model (received on
+ * FEchoReactionBus) or set explicitly by code relaying such a choice. The component
+ * never picks emotions, micro-expressions or effects by chance or on timers.
  */
 
 UENUM(BlueprintType)
@@ -147,6 +151,12 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Avatar|Emotion")
     void TransitionToEmotion(EAvatarEmotionalState TargetEmotion, float TransitionTime);
 
+    /**
+     * Records the dimensional state and asks the character model which EAvatarEmotionalState to
+     * show for it (EmotionChoicePromptTemplate). The reply is validated against the enum names;
+     * on model failure or an invalid reply the expression is left unchanged and the error is
+     * kept in LastEmotionChoiceError. Only the latest request's reply is applied.
+     */
     UFUNCTION(BlueprintCallable, Category = "Avatar|Emotion")
     void SetEmotionalDimensions(float Valence, float Arousal, float Dominance);
 
@@ -251,6 +261,7 @@ public:
 
     // ===== Lip Sync =====
 
+    /** Drive the mouth from a speech audio amplitude envelope (one value per LipSyncEnvelopeRate tick) */
     UFUNCTION(BlueprintCallable, Category = "Avatar|Speech")
     void StartLipSync(const TArray<float>& AudioData);
 
@@ -260,7 +271,32 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Avatar|Speech")
     void SetLipSyncEmotionalModulation(float EmotionalIntensity);
 
+    /** Only reactions for this character are applied; empty = apply every reaction on the bus */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Avatar|Reaction")
+    FString ReactionCharacterName;
+
+    /**
+     * Instruction sent to the model by SetEmotionalDimensions. Slots: {character}, {valence},
+     * {arousal}, {dominance}, {current_emotion}, {emotions}. It must ask for a JSON object
+     * {"emotion": "<one of {emotions}>", "intensity": 0..1}.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Avatar|Reaction", meta = (MultiLine = "true"))
+    FString EmotionChoicePromptTemplate;
+
+    /** Why the last model emotion choice was not applied (empty after a successful choice) */
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Avatar|Reaction")
+    FString LastEmotionChoiceError;
+
+    /** Envelope samples per second consumed by StartLipSync */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Avatar|Speech", meta = (ClampMin = "1.0"))
+    float LipSyncEnvelopeRate = 60.0f;
+
+    /** Apply a model-chosen reaction's emotion (unknown names are ignored) */
+    void ApplyCharacterReaction(const FEchoCharacterReaction& Reaction);
+
 protected:
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
     // ===== Internal State =====
 
     UPROPERTY(EditAnywhere, Category = "Avatar")
@@ -300,11 +336,19 @@ protected:
     UPROPERTY()
     float ChaosFactor;
 
-    UPROPERTY()
-    float ChaosTimer;
+    // ===== Lip Sync State =====
 
-    UPROPERTY()
-    float NextChaoticEventTime;
+    TArray<float> LipSyncEnvelope;
+    float LipSyncTime = 0.0f;
+    float LipSyncModulation = 1.0f;
+    bool bLipSyncActive = false;
+
+    FDelegateHandle ReactionHandle;
+
+    /** Incremented per SetEmotionalDimensions request; stale replies are discarded */
+    int32 EmotionChoiceRequestSerial = 0;
+
+    void HandleEmotionChoiceReply(int32 RequestSerial, bool bSuccess, const FString& TextOrError);
 
     UPROPERTY(Transient)
     UDTELanguageModelBridge* ModelBridge;
@@ -340,7 +384,7 @@ protected:
     // ===== Internal Methods =====
 
     void UpdateEmotionalTransition(float DeltaTime);
-    void UpdateChaoticBehavior(float DeltaTime);
+    void UpdateLipSync(float DeltaTime);
     void UpdateGazeTracking(float DeltaTime);
     void UpdateHeadTracking(float DeltaTime);
     void UpdateVisualEffects(float DeltaTime);

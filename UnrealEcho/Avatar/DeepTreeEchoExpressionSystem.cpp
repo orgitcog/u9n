@@ -155,6 +155,7 @@ UDeepTreeEchoExpressionSystem::UDeepTreeEchoExpressionSystem()
     CurrentExpressionState = EExpressionState::Neutral;
     TargetExpressionState = EExpressionState::Neutral;
     CurrentCognitiveState = ECognitiveState::Idle;
+    PreviousCognitiveState = ECognitiveState::Idle;
 
     ExpressionTransitionProgress = 1.0f;
     ExpressionTransitionDuration = 0.3f;
@@ -218,7 +219,7 @@ void UDeepTreeEchoExpressionSystem::BeginPlay()
     InitializeNegativeEmotionPresets();
     InitializeEchobeatsMapping();
 
-    // Set initial morph targets to neutral
+    // Resting face until the model chooses an expression
     if (ExpressionPresets.Contains(EExpressionState::Neutral))
     {
         CurrentMorphTargets = ExpressionPresets[EExpressionState::Neutral].MorphTargets;
@@ -255,6 +256,17 @@ void UDeepTreeEchoExpressionSystem::EndPlay(const EEndPlayReason::Type EndPlayRe
     if (AudioManager)
     {
         AudioManager->OnSpeechPlaybackStarted.RemoveDynamic(this, &UDeepTreeEchoExpressionSystem::HandleSpeechPlaybackStarted);
+    }
+
+    Super::EndPlay(EndPlayReason);
+}
+
+void UDeepTreeEchoExpressionSystem::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (ReactionHandle.IsValid())
+    {
+        FEchoReactionBus::OnReaction().Remove(ReactionHandle);
+        ReactionHandle.Reset();
     }
 
     Super::EndPlay(EndPlayReason);
@@ -833,6 +845,8 @@ void UDeepTreeEchoExpressionSystem::SetExpressionStateScaled(EExpressionState Ne
     TargetExpressionIntensity = Intensity;
     ExpressionTransitionDuration = FMath::Max(TransitionTime, 0.01f);
     ExpressionTransitionProgress = 0.0f;
+    TransitionStartMorphTargets = ExpressionMorphTargets;
+    TransitionStartEmissive = TargetEmissiveIntensity;
 
     const FExpressionPreset* NeutralPreset = ExpressionPresets.Find(EExpressionState::Neutral);
     const FExpressionPreset* Preset = ExpressionPresets.Find(NewState);
@@ -849,7 +863,7 @@ void UDeepTreeEchoExpressionSystem::SetExpressionStateScaled(EExpressionState Ne
         (int32)CurrentExpressionState, (int32)TargetExpressionState, Intensity, TransitionTime);
 }
 
-void UDeepTreeEchoExpressionSystem::SetCognitiveState(ECognitiveState NewState)
+void UDeepTreeEchoExpressionSystem::ApplyReactionExpression(EExpressionState NewState, float Intensity, float TransitionTime)
 {
     CurrentCognitiveState = NewState;
 
@@ -1367,10 +1381,6 @@ void UDeepTreeEchoExpressionSystem::UpdateProceduralBlinking(float DeltaTime)
 {
     if (!bBlinkingEnabled)
         return;
-
-    // Reset procedural eye close values
-    ProceduralMorphTargets.EyeCloseL = 0.0f;
-    ProceduralMorphTargets.EyeCloseR = 0.0f;
 
     if (bIsBlinking)
     {

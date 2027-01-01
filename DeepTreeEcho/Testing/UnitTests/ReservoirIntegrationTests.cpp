@@ -16,6 +16,7 @@
 #include <vector>
 #include <random>
 #include <cmath>
+#include <chrono>
 #include <Eigen/Dense>
 
 // ============================================================================
@@ -24,6 +25,7 @@
 
 using Matrix = Eigen::MatrixXd;
 using Vector = Eigen::VectorXd;
+constexpr double kPi = 3.14159265358979323846;
 
 /**
  * @brief Mock Echo State Network for testing
@@ -96,7 +98,10 @@ public:
         Vector newState = preActivation.array().tanh();
         State = (1.0 - Config.LeakRate) * State + Config.LeakRate * newState;
         
-        // Output
+        if (!bTrained) {
+            return State.head(Config.OutputDim);
+        }
+
         return Wout * State;
     }
     
@@ -774,7 +779,11 @@ TEST(ReservoirPerformanceTest, ESNForwardPerformance) {
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
     
-    EXPECT_LT(duration.count(), 1000);  // 1000 forward passes in under 1 second
+#ifdef NDEBUG
+    EXPECT_LT(duration.count(), 1000);   // 1000 forward passes in under 1 second (Release)
+#else
+    EXPECT_LT(duration.count(), 10000);  // 1000 forward passes in under 10 seconds (Debug builds on CI)
+#endif
 }
 
 TEST(ReservoirPerformanceTest, CognitiveBridgePerformance) {

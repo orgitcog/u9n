@@ -48,9 +48,9 @@ struct FEmbodimentState
     UPROPERTY(BlueprintReadWrite)
     EExpressionState Expression = EExpressionState::Neutral;
 
-    /** Expression intensity (0-1) */
+    /** Displayed expression intensity (0-1, the model's intensity) */
     UPROPERTY(BlueprintReadWrite)
-    float ExpressionIntensity = 0.5f;
+    float ExpressionIntensity = 0.0f;
 
     /** Emissive glow intensity */
     UPROPERTY(BlueprintReadWrite)
@@ -191,17 +191,9 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bridge|Config")
     bool bEnableEchobeatSync = true;
 
-    /** Cognitive-expression mappings */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bridge|Config")
-    TArray<FCognitiveExpressionMapping> CognitiveExpressionMappings;
-
     /** Reservoir-expression mappings */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bridge|Config")
     TArray<FReservoirExpressionMapping> ReservoirExpressionMappings;
-
-    /** Echobeats expression profiles */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bridge|Config")
-    TArray<FEchobeatsExpressionProfile> EchobeatsProfiles;
 
     /** Global expression smoothing */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bridge|Config", meta = (ClampMin = "0.0", ClampMax = "1.0"))
@@ -254,10 +246,6 @@ public:
     /** Initialize the bridge and find component references */
     UFUNCTION(BlueprintCallable, Category = "Bridge")
     void InitializeBridge();
-
-    /** Setup default cognitive-expression mappings */
-    UFUNCTION(BlueprintCallable, Category = "Bridge")
-    void SetupDefaultMappings();
 
     // ========================================
     // PUBLIC API - COGNITIVE COUPLING
@@ -380,7 +368,4 @@ private:
 
     /** Compute embodiment coherence */
     void UpdateEmbodimentCoherence();
-
-    /** Initialize default echobeats profiles */
-    void InitializeDefaultEchobeatsProfiles();
 };

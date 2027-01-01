@@ -224,7 +224,7 @@ TArray<float> UDeepTreeEchoCore::GenerateActionOutput()
     }
     else if (ReservoirSystem)
     {
-        FCognitiveStreamState ActingStream = ReservoirSystem->GetStreamState(2);
+        FReservoirStreamState ActingStream = ReservoirSystem->GetStreamState(2);
         ActionOutput = ActingStream.ReservoirState.ActivationState;
     }
 

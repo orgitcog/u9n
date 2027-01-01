@@ -168,6 +168,9 @@ void UDiaryInsightBlogLoop::ProcessCurrentPhase(float DeltaTime)
         case ENarrativePhase::BlogPublishing:
             ProcessBlogPublishing(DeltaTime);
             break;
+
+        default:
+            break;
     }
 }
 
@@ -588,6 +591,8 @@ bool UDiaryInsightBlogLoop::RequestBlogPost()
     const FNarrativeInsight* MostSignificant = &SignificantInsights[0];
     for (const FNarrativeInsight& Insight : SignificantInsights)
     {
+        InsightsText += FString::Printf(TEXT("- %s [%s, significance %.2f]: %s\n"),
+            *Insight.Title, *Insight.Category, Insight.Significance, *Insight.Content);
         if (Insight.Significance > MostSignificant->Significance)
         {
             MostSignificant = &Insight;
@@ -846,7 +851,7 @@ FNarrativeDiaryEntry UDiaryInsightBlogLoop::GetMostRecentDiaryEntry() const
 {
     if (DiaryEntries.Num() > 0)
     {
-        return DiaryEntries.Last();
+        BlogPosts.RemoveAt(0);
     }
     return FNarrativeDiaryEntry();
 }

@@ -20,11 +20,15 @@ public class UnrealEcho : ModuleRules
 		// Include paths for UnrealEcho components
 		PublicIncludePaths.AddRange(
 			new string[] {
+				UnrealEchoRoot,  // for "Audio/...", "Avatar/..." style includes
+				Path.Combine(UnrealEchoRoot, "9P"),
 				Path.Combine(UnrealEchoRoot, "Animation"),
 				Path.Combine(UnrealEchoRoot, "AssetManagement"),
+				Path.Combine(UnrealEchoRoot, "AtomSpace"),
 				Path.Combine(UnrealEchoRoot, "Audio"),
 				Path.Combine(UnrealEchoRoot, "Avatar"),
 				Path.Combine(UnrealEchoRoot, "Character"),
+				Path.Combine(UnrealEchoRoot, "Communication"),
 				Path.Combine(UnrealEchoRoot, "Consciousness"),
 				Path.Combine(UnrealEchoRoot, "Cosmetics"),
 				Path.Combine(UnrealEchoRoot, "DeepTreeEchoAvatar/Public"),
@@ -93,5 +97,9 @@ public class UnrealEcho : ModuleRules
 
 		// Compiler definitions
 		PublicDefinitions.Add("UNREALECHO_API=");
+		// Export macros used by headers in this module's include tree that UBT does not define
+		PublicDefinitions.Add("UNREALENGINE_API=");
+		PublicDefinitions.Add("DEEPTREECHO_API=");
+		PublicDefinitions.Add("DEEPTREEECHOAVATAR_API=");
 	}
 }

@@ -7,6 +7,8 @@
 #include "../Neurochemical/NeurochemicalSimulationComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
+#include "EchoModelClient.h"
+#include "Dom/JsonObject.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanDNA, Log, All);
 
@@ -18,6 +20,39 @@ UMetaHumanDNABridge::UMetaHumanDNABridge()
     : bDNALoaded(false)
     , DNAVersion(EDNAVersion::Unknown)
 {
+    // Render map: label -> blend shapes at full intensity (the model chooses the label)
+    auto AddRender = [this](const TCHAR* Label, std::initializer_list<TPair<const TCHAR*, float>> Shapes)
+    {
+        FDNAExpressionRender Render;
+        for (const TPair<const TCHAR*, float>& Shape : Shapes)
+        {
+            Render.BlendShapeWeights.Add(Shape.Key, Shape.Value);
+        }
+        ExpressionRenderMap.Add(Label, Render);
+    };
+    AddRender(TEXT("neutral"), {});
+    AddRender(TEXT("joy"), { {TEXT("Smile_L"), 1.0f}, {TEXT("Smile_R"), 1.0f}, {TEXT("EyeWarmth_L"), 0.5f}, {TEXT("EyeWarmth_R"), 0.5f} });
+    AddRender(TEXT("contentment"), { {TEXT("Smile_L"), 0.5f}, {TEXT("Smile_R"), 0.5f}, {TEXT("EyeWarmth_L"), 0.4f}, {TEXT("EyeWarmth_R"), 0.4f} });
+    AddRender(TEXT("warmth"), { {TEXT("EyeWarmth_L"), 1.0f}, {TEXT("EyeWarmth_R"), 1.0f}, {TEXT("Smile_L"), 0.4f}, {TEXT("Smile_R"), 0.4f} });
+    AddRender(TEXT("stress"), { {TEXT("BrowTension_L"), 1.0f}, {TEXT("BrowTension_R"), 1.0f} });
+    AddRender(TEXT("alertness"), { {TEXT("EyeOpen_L"), 1.0f}, {TEXT("EyeOpen_R"), 1.0f} });
+    AddRender(TEXT("sadness"), { {TEXT("Frown_L"), 0.8f}, {TEXT("Frown_R"), 0.8f}, {TEXT("BrowTension_L"), 0.3f}, {TEXT("BrowTension_R"), 0.3f} });
+    AddRender(TEXT("anger"), { {TEXT("BrowTension_L"), 1.0f}, {TEXT("BrowTension_R"), 1.0f}, {TEXT("Frown_L"), 0.5f}, {TEXT("Frown_R"), 0.5f} });
+    AddRender(TEXT("fear"), { {TEXT("EyeOpen_L"), 1.0f}, {TEXT("EyeOpen_R"), 1.0f}, {TEXT("BrowTension_L"), 0.6f}, {TEXT("BrowTension_R"), 0.6f} });
+    AddRender(TEXT("surprise"), { {TEXT("EyeOpen_L"), 1.0f}, {TEXT("EyeOpen_R"), 1.0f}, {TEXT("BrowRaise_L"), 1.0f}, {TEXT("BrowRaise_R"), 1.0f} });
+
+    FacialExpressionPromptTemplate = TEXT(
+        "You are Deep Tree Echo. Your body's current neurochemical levels (0 = depleted, 1 = very high) are: {neurochemicals}.\n"
+        "Your face currently shows: {current}.\n"
+        "Choose the facial expression you show now as exactly one of: {expressions}; and its intensity between 0 and 1.\n"
+        "Reply with only a JSON object: {\"expression\": \"<expression>\", \"intensity\": <number>}");
+
+    EmotionFacialExpressionPromptTemplate = TEXT(
+        "You are Deep Tree Echo. Your current emotional state is: {emotion}.\n"
+        "Your face currently shows: {current}.\n"
+        "Choose the facial expression you show now as exactly one of: {expressions}; and its intensity between 0 and 1.\n"
+        "Reply with only a JSON object: {\"expression\": \"<expression>\", \"intensity\": <number>}");
+
     UE_LOG(LogMetaHumanDNA, Log, TEXT("MetaHumanDNABridge initialized"));
 }
 
@@ -55,18 +90,18 @@ bool UMetaHumanDNABridge::LoadDNAFile(const FString& DNAPath)
     // Load DNA using Python wrapper
     if (!PythonWrapper->LoadDNA(DNAPath))
     {
-        UE_LOG(LogMetaHumanDNA, Error, TEXT("Failed to load DNA file: %s"), *DNAPath);
+        UE_LOG(LogMetaHumanDNA, Error, TEXT("Failed to load DNA file: %s (%s)"), *DNAPath, *PythonWrapper->GetLastError());
         return false;
     }
 
     LoadedDNAPath = DNAPath;
     bDNALoaded = true;
 
-    // Parse DNA version
+    // Parse DNA version (as the DNA reports it; never assumed)
     if (!ParseDNAVersion())
     {
-        UE_LOG(LogMetaHumanDNA, Warning, TEXT("Could not determine DNA version, assuming DHI"));
-        DNAVersion = EDNAVersion::DHI;
+        UE_LOG(LogMetaHumanDNA, Warning, TEXT("DNA reports an unrecognised rig definition '%s'; version Unknown"),
+            *PythonWrapper->GetDNADatabaseName());
     }
 
     // Load DNA data into cache
@@ -446,7 +481,7 @@ bool UMetaHumanDNABridge::ApplyDNAToSkeleton(USkeletalMeshComponent* SkeletalMes
         return false;
     }
 
-    USkeletalMesh* Mesh = SkeletalMesh->SkeletalMesh;
+    USkeletalMesh* Mesh = SkeletalMesh->GetSkeletalMeshAsset();
     if (!Mesh)
     {
         UE_LOG(LogMetaHumanDNA, Error, TEXT("Skeletal mesh component has no mesh"));
@@ -462,7 +497,7 @@ bool UMetaHumanDNABridge::ApplyDNAToSkeleton(USkeletalMeshComponent* SkeletalMes
 
     // Map DNA joints to Unreal skeleton
     TArray<FString> DNAJoints = GetJointNames();
-    const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+    const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
 
     int32 MappedJoints = 0;
     for (const FString& DNAJointName : DNAJoints)
@@ -485,12 +520,154 @@ bool UMetaHumanDNABridge::ApplyDNAToSkeleton(USkeletalMeshComponent* SkeletalMes
 
 void UMetaHumanDNABridge::SyncNeurochemicalStateToBlendShapes(const FNeurochemicalState& State, TMap<FString, float>& OutBlendShapeWeights)
 {
-    MapNeurochemicalToBlendShapes(State, OutBlendShapeWeights);
+    // The model chooses the expression; until it has, there is nothing to render
+    RequestFacialExpressionFromNeurochemicals(State);
+    OutBlendShapeWeights = ModelExpressionWeights;
+}
+
+bool UMetaHumanDNABridge::RequestFacialExpressionFromNeurochemicals(const FNeurochemicalState& State)
+{
+    TMap<FString, FString> Slots;
+    Slots.Add(TEXT("neurochemicals"), FString::Printf(
+        TEXT("dopamine %.2f, serotonin %.2f, norepinephrine %.2f, oxytocin %.2f, cortisol %.2f, endorphins %.2f, GABA %.2f, glutamate %.2f, acetylcholine %.2f"),
+        State.DopamineLevel, State.SerotoninLevel, State.NorepinephrineLevel, State.OxytocinLevel, State.CortisolLevel,
+        State.EndorphinsLevel, State.GABALevel, State.GlutamateLevel, State.AcetylcholineLevel));
+    return SendFacialExpressionRequest(FacialExpressionPromptTemplate, TEXT("FacialExpressionPromptTemplate"), MoveTemp(Slots));
+}
+
+bool UMetaHumanDNABridge::RequestFacialExpressionFromEmotion(const FEmotionalState& Emotion)
+{
+    TMap<FString, FString> Slots;
+    Slots.Add(TEXT("emotion"), FString::Printf(
+        TEXT("valence %.2f (-1 negative .. 1 positive), arousal %.2f (0 calm .. 1 excited), dominance %.2f (0 submissive .. 1 dominant), overall intensity %.2f; ")
+        TEXT("happiness %.2f, surprise %.2f, sadness %.2f, anger %.2f, fear %.2f, disgust %.2f, excitement %.2f (each 0 .. 1)"),
+        Emotion.Valence, Emotion.Arousal, Emotion.Dominance, Emotion.Intensity,
+        Emotion.Happiness, Emotion.Surprise, Emotion.Sadness, Emotion.Anger, Emotion.Fear, Emotion.Disgust, Emotion.Excitement));
+    return SendFacialExpressionRequest(EmotionFacialExpressionPromptTemplate, TEXT("EmotionFacialExpressionPromptTemplate"), MoveTemp(Slots));
+}
+
+bool UMetaHumanDNABridge::SendFacialExpressionRequest(const FString& PromptTemplate, const TCHAR* TemplateName, TMap<FString, FString> Slots)
+{
+    TArray<FString> Offered;
+    for (const auto& Pair : ExpressionRenderMap)
+    {
+        if (!Pair.Key.IsEmpty()) { Offered.Add(Pair.Key); }
+    }
+    if (Offered.Num() == 0)
+    {
+        FailFacialExpressionRequest(TEXT("ExpressionRenderMap is empty; no expressions to offer"));
+        return false;
+    }
+    if (PromptTemplate.IsEmpty())
+    {
+        FailFacialExpressionRequest(FString::Printf(TEXT("%s is empty"), TemplateName));
+        return false;
+    }
+
+    Slots.Add(TEXT("current"), ModelFacialExpression.IsEmpty()
+        ? FString(TEXT("no expression yet"))
+        : FString::Printf(TEXT("%s at intensity %.2f"), *ModelFacialExpression, ModelFacialExpressionIntensity));
+    Slots.Add(TEXT("expressions"), FString::Join(Offered, TEXT(", ")));
+
+    TArray<FEchoModelMessage> Messages;
+    Messages.Add(FEchoModelMessage(TEXT("user"), UEchoModelClient::FillPrompt(PromptTemplate, Slots)));
+
+    const int32 Serial = ++FacialExpressionRequestSerial;
+    TWeakObjectPtr<UMetaHumanDNABridge> WeakThis(this);
+    UEchoModelClient::Get()->Chat(Messages, FOnEchoModelReply::CreateLambda(
+        [WeakThis, Serial](bool bSuccess, const FString& TextOrError)
+        {
+            if (UMetaHumanDNABridge* Self = WeakThis.Get())
+            {
+                Self->HandleFacialExpressionReply(Serial, bSuccess, TextOrError);
+            }
+        }), 0.5f);
+    return true;
+}
+
+void UMetaHumanDNABridge::HandleFacialExpressionReply(int32 Serial, bool bSuccess, const FString& TextOrError)
+{
+    if (Serial != FacialExpressionRequestSerial)
+    {
+        return; // superseded by a newer request
+    }
+    if (!bSuccess)
+    {
+        FailFacialExpressionRequest(TextOrError);
+        return;
+    }
+
+    TSharedPtr<FJsonObject> Json;
+    FString Expression;
+    if (!UEchoModelClient::ParseJsonObject(TextOrError, Json) || !Json->TryGetStringField(TEXT("expression"), Expression))
+    {
+        FailFacialExpressionRequest(FString::Printf(TEXT("model reply is not the requested JSON: %s"), *TextOrError.Left(200)));
+        return;
+    }
+    Expression.TrimStartAndEndInline();
+    const FDNAExpressionRender* Render = nullptr;
+    FString Label;
+    for (const auto& Pair : ExpressionRenderMap)
+    {
+        if (Pair.Key.Equals(Expression, ESearchCase::IgnoreCase))
+        {
+            Render = &Pair.Value;
+            Label = Pair.Key;
+            break;
+        }
+    }
+    if (!Render)
+    {
+        FailFacialExpressionRequest(FString::Printf(TEXT("model chose an expression outside the vocabulary: %s"), *Expression));
+        return;
+    }
+
+    // Smaller models sometimes quote numbers; accept a numeric string as the same value
+    double Intensity = 0.0;
+    FString IntensityText;
+    if (!Json->TryGetNumberField(TEXT("intensity"), Intensity))
+    {
+        if (Json->TryGetStringField(TEXT("intensity"), IntensityText) && IntensityText.TrimStartAndEnd().IsNumeric())
+        {
+            Intensity = FCString::Atod(*IntensityText.TrimStartAndEnd());
+        }
+        else
+        {
+            FailFacialExpressionRequest(TEXT("model reply has no numeric intensity"));
+            return;
+        }
+    }
+    if (Intensity < 0.0 || Intensity > 1.0)
+    {
+        FailFacialExpressionRequest(FString::Printf(TEXT("model intensity %.3f is outside [0,1]"), Intensity));
+        return;
+    }
+
+    // Render the model's expression
+    LastFacialExpressionError.Reset();
+    ModelFacialExpression = Label;
+    ModelFacialExpressionIntensity = static_cast<float>(Intensity);
+    ModelExpressionWeights.Empty();
+    for (const auto& Shape : Render->BlendShapeWeights)
+    {
+        ModelExpressionWeights.Add(Shape.Key, FMath::Clamp(Shape.Value * ModelFacialExpressionIntensity, 0.0f, 1.0f));
+    }
+    OnFacialExpressionChosen.Broadcast(ModelFacialExpression, ModelFacialExpressionIntensity);
+}
+
+void UMetaHumanDNABridge::FailFacialExpressionRequest(const FString& Error)
+{
+    LastFacialExpressionError = Error;
+    UE_LOG(LogMetaHumanDNA, Error, TEXT("No model facial expression (unchanged): %s"), *Error);
+    OnFacialExpressionFailed.Broadcast(Error);
 }
 
 void UMetaHumanDNABridge::SyncEmotionalStateToFacialRig(const FEmotionalState& Emotion, TMap<FString, float>& OutBlendShapeWeights)
 {
-    MapEmotionalStateToBlendShapes(Emotion, OutBlendShapeWeights);
+    // The emotional state is model input; the model chooses the expression and the face is the
+    // render of that label. Until the model has answered there is nothing to render.
+    RequestFacialExpressionFromEmotion(Emotion);
+    OutBlendShapeWeights = ModelExpressionWeights;
 }
 
 float UMetaHumanDNABridge::GetBlendShapeWeight(const FString& BlendShapeName) const
@@ -633,6 +810,11 @@ bool UMetaHumanDNABridge::LoadDNAData()
 
     // Load joint data with full transform and hierarchy information
     TArray<FString> JointNames = PythonWrapper->GetJointNames();
+    if (JointNames.Num() == 0)
+    {
+        UE_LOG(LogMetaHumanDNA, Error, TEXT("DNACalib returned no joints: %s"), *PythonWrapper->GetLastError());
+        return false;
+    }
     for (int32 i = 0; i < JointNames.Num(); ++i)
     {
         FDNAJointInfo JointInfo;

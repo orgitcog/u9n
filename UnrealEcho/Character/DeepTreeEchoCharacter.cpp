@@ -187,7 +187,7 @@ ADeepTreeEchoCharacter::ADeepTreeEchoCharacter(const FObjectInitializer& ObjectI
 	NeurochemicalSystem = CreateDefaultSubobject<UNeurochemicalSimulationComponent>(TEXT("NeurochemicalSystem"));
 
 	// Create avatar 3D component
-	AvatarComponent = CreateDefaultSubobject<UAvatar3DComponent>(TEXT("AvatarComponent"));
+	AvatarComponent = CreateDefaultSubobject<UAvatar3DComponentEnhanced>(TEXT("AvatarComponent"));
 
 	// Create interaction component
 	InteractionComponent = CreateDefaultSubobject<UDeepTreeEchoInteractionComponent>(TEXT("InteractionComponent"));
@@ -271,9 +271,6 @@ void ADeepTreeEchoCharacter::Tick(float DeltaTime)
 
 	// Update component synchronization
 	UpdateComponentSynchronization();
-
-	// Update emotional effects
-	UpdateEmotionalEffects();
 
 	// Update cognitive visualization
 	UpdateCognitiveVisualization();

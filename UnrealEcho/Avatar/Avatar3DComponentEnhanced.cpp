@@ -131,6 +131,32 @@ void UAvatar3DComponentEnhanced::BeginPlay()
            *GetNameSafe(GetOwner()));
 }
 
+void UAvatar3DComponentEnhanced::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (ReactionHandle.IsValid())
+    {
+        FEchoReactionBus::OnReaction().Remove(ReactionHandle);
+        ReactionHandle.Reset();
+    }
+
+    Super::EndPlay(EndPlayReason);
+}
+
+void UAvatar3DComponentEnhanced::ApplyCharacterReaction(const FEchoCharacterReaction& Reaction)
+{
+    if (!ReactionCharacterName.IsEmpty() &&
+        !Reaction.CharacterName.Equals(ReactionCharacterName, ESearchCase::IgnoreCase))
+    {
+        return;
+    }
+
+    EAvatarEmotionalState Emotion{};
+    if (ParseReactionEnum(Reaction.Expression, Emotion))
+    {
+        SetEmotionalState(Emotion, FMath::Clamp(Reaction.Intensity, 0.0f, 1.0f));
+    }
+}
+
 void UAvatar3DComponentEnhanced::TickComponent(float DeltaTime, ELevelTick TickType, 
                                                 FActorComponentTickFunction* ThisTickFunction)
 {
@@ -138,7 +164,7 @@ void UAvatar3DComponentEnhanced::TickComponent(float DeltaTime, ELevelTick TickT
     
     // Update all avatar systems
     UpdateEmotionalTransition(DeltaTime);
-    UpdateChaoticBehavior(DeltaTime);
+    UpdateLipSync(DeltaTime);
     UpdateGazeTracking(DeltaTime);
     UpdateHeadTracking(DeltaTime);
     UpdateVisualEffects(DeltaTime);
@@ -226,29 +252,95 @@ void UAvatar3DComponentEnhanced::SetEmotionalDimensions(float Valence, float Aro
     EmotionalState.Valence = FMath::Clamp(Valence, -1.0f, 1.0f);
     EmotionalState.Arousal = FMath::Clamp(Arousal, 0.0f, 1.0f);
     EmotionalState.Dominance = FMath::Clamp(Dominance, 0.0f, 1.0f);
-    
-    // Map dimensional model to discrete emotions
-    // High valence + high arousal = Excited/Happy
-    // Low valence + high arousal = Angry/Surprised
-    // High valence + low arousal = Calm/Content
-    // Low valence + low arousal = Sad
-    
-    if (Valence > 0.5f && Arousal > 0.5f)
+
+    // The character model chooses the discrete emotion for these dimensions; no table maps them
+    const UEnum* Enum = StaticEnum<EAvatarEmotionalState>();
+    TArray<FString> Names;
+    if (Enum)
     {
-        SetEmotionalState(EAvatarEmotionalState::Excited, Arousal);
+        for (int32 Index = 0; Index < Enum->NumEnums() - 1; ++Index)
+        {
+            Names.Add(Enum->GetNameStringByIndex(Index));
+        }
     }
-    else if (Valence < -0.5f && Arousal > 0.5f)
+
+    TMap<FString, FString> Slots;
+    Slots.Add(TEXT("character"), !ReactionCharacterName.IsEmpty() ? ReactionCharacterName
+        : (GetOwner() ? GetOwner()->GetName() : GetName()));
+    Slots.Add(TEXT("valence"), FString::Printf(TEXT("%.2f"), EmotionalState.Valence));
+    Slots.Add(TEXT("arousal"), FString::Printf(TEXT("%.2f"), EmotionalState.Arousal));
+    Slots.Add(TEXT("dominance"), FString::Printf(TEXT("%.2f"), EmotionalState.Dominance));
+    Slots.Add(TEXT("current_emotion"), Enum ? Enum->GetNameStringByValue(static_cast<int64>(EmotionalState.CurrentEmotion)) : FString());
+    Slots.Add(TEXT("emotions"), FString::Join(Names, TEXT(", ")));
+
+    TArray<FEchoModelMessage> Messages;
+    Messages.Add(FEchoModelMessage(TEXT("user"), UEchoModelClient::FillPrompt(EmotionChoicePromptTemplate, Slots)));
+
+    const int32 RequestSerial = ++EmotionChoiceRequestSerial;
+    TWeakObjectPtr<UAvatar3DComponentEnhanced> WeakThis(this);
+    UEchoModelClient::Get()->Chat(Messages, FOnEchoModelReply::CreateLambda(
+        [WeakThis, RequestSerial](bool bSuccess, const FString& TextOrError)
+        {
+            if (UAvatar3DComponentEnhanced* Self = WeakThis.Get())
+            {
+                Self->HandleEmotionChoiceReply(RequestSerial, bSuccess, TextOrError);
+            }
+        }), 0.7f);
+}
+
+void UAvatar3DComponentEnhanced::HandleEmotionChoiceReply(int32 RequestSerial, bool bSuccess, const FString& TextOrError)
+{
+    // A newer SetEmotionalDimensions call supersedes this reply
+    if (RequestSerial != EmotionChoiceRequestSerial)
     {
-        SetEmotionalState(EAvatarEmotionalState::Angry, Arousal);
+        return;
     }
-    else if (Valence > 0.5f && Arousal < 0.5f)
+
+    // On any failure the face stays as it is; the error is a system event only
+    if (!bSuccess)
     {
-        SetEmotionalState(EAvatarEmotionalState::Happy, Valence);
+        LastEmotionChoiceError = TextOrError;
+        UE_LOG(LogTemp, Error, TEXT("Avatar3DComponentEnhanced: no model emotion choice: %s"), *TextOrError);
+        return;
     }
-    else if (Valence < -0.5f && Arousal < 0.5f)
+
+    TSharedPtr<FJsonObject> Json;
+    FString EmotionName;
+    double Intensity = 0.0;
+    // Smaller models sometimes quote the number ("0.5"); accept a numeric string as the same value.
+    auto ReadIntensity = [&Json, &Intensity]() -> bool
     {
-        SetEmotionalState(EAvatarEmotionalState::Sad, FMath::Abs(Valence));
+        if (Json->TryGetNumberField(TEXT("intensity"), Intensity))
+        {
+            return true;
+        }
+        FString Text;
+        if (Json->TryGetStringField(TEXT("intensity"), Text) && Text.TrimStartAndEnd().IsNumeric())
+        {
+            Intensity = FCString::Atod(*Text.TrimStartAndEnd());
+            return true;
+        }
+        return false;
+    };
+    if (!UEchoModelClient::ParseJsonObject(TextOrError, Json) ||
+        !Json->TryGetStringField(TEXT("emotion"), EmotionName) ||
+        !ReadIntensity())
+    {
+        LastEmotionChoiceError = FString::Printf(TEXT("model reply is not the requested JSON: %s"), *TextOrError.Left(200));
+        UE_LOG(LogTemp, Error, TEXT("Avatar3DComponentEnhanced: %s"), *LastEmotionChoiceError);
+        return;
     }
+
+    EAvatarEmotionalState Emotion{};
+    if (!ParseReactionEnum(EmotionName, Emotion))
+    {
+        LastEmotionChoiceError = FString::Printf(TEXT("model chose an emotion outside the offered list: %s"), *EmotionName);
+        UE_LOG(LogTemp, Error, TEXT("Avatar3DComponentEnhanced: %s"), *LastEmotionChoiceError);
+        return;
+    }
+
+    LastEmotionChoiceError.Reset();
+    SetEmotionalState(Emotion, FMath::Clamp(static_cast<float>(Intensity), 0.0f, 1.0f));
 }
 
 FAvatarEmotionalState UAvatar3DComponentEnhanced::GetCurrentEmotionalState() const
@@ -537,20 +629,59 @@ void UAvatar3DComponentEnhanced::ApplyGlowEffect(const FLinearColor& GlowColor, 
 
 void UAvatar3DComponentEnhanced::StartLipSync(const TArray<float>& AudioData)
 {
-    // In production, this would drive mouth blend shapes based on audio
-    UE_LOG(LogTemp, Log, TEXT("Lip sync started with %d audio samples"), AudioData.Num());
+    if (AudioData.Num() == 0)
+    {
+        StopLipSync();
+        return;
+    }
+
+    // Amplitude envelope of the speech audio being played
+    LipSyncEnvelope.Reset(AudioData.Num());
+    for (float Sample : AudioData)
+    {
+        LipSyncEnvelope.Add(FMath::Abs(Sample));
+    }
+    LipSyncTime = 0.0f;
+    bLipSyncActive = true;
 }
 
 void UAvatar3DComponentEnhanced::StopLipSync()
 {
-    // In production, this would reset mouth to neutral
-    UE_LOG(LogTemp, Log, TEXT("Lip sync stopped"));
+    bLipSyncActive = false;
+    LipSyncEnvelope.Reset();
+    LipSyncTime = 0.0f;
+
+    if (UAvatarAnimInstance* AvatarAnimInstance = Cast<UAvatarAnimInstance>(GetAnimInstance()))
+    {
+        AvatarAnimInstance->SetSpeechAmplitude(0.0f);
+    }
 }
 
 void UAvatar3DComponentEnhanced::SetLipSyncEmotionalModulation(float EmotionalIntensity)
 {
-    // In production, this would modulate lip sync based on emotion
-    UE_LOG(LogTemp, Log, TEXT("Lip sync emotional modulation: %.2f"), EmotionalIntensity);
+    // Scales how wide the mouth opens for a given audio amplitude
+    LipSyncModulation = FMath::Clamp(1.0f + EmotionalIntensity, 0.5f, 2.0f);
+}
+
+void UAvatar3DComponentEnhanced::UpdateLipSync(float DeltaTime)
+{
+    if (!bLipSyncActive)
+    {
+        return;
+    }
+
+    LipSyncTime += DeltaTime;
+    const int32 SampleIndex = FMath::FloorToInt(LipSyncTime * LipSyncEnvelopeRate);
+    if (!LipSyncEnvelope.IsValidIndex(SampleIndex))
+    {
+        StopLipSync();
+        return;
+    }
+
+    if (UAvatarAnimInstance* AvatarAnimInstance = Cast<UAvatarAnimInstance>(GetAnimInstance()))
+    {
+        AvatarAnimInstance->SetSpeechAmplitude(LipSyncEnvelope[SampleIndex] * LipSyncModulation);
+    }
 }
 
 // ===== Internal Methods =====

@@ -3,7 +3,6 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "DeepTreeEchoExpressionSystem.h"
-#include "ExpressionStateMachine.h"
 #include "ProceduralAnimationComponent.h"
 #include "EchobeatsCognitiveInterface.generated.h"
 
@@ -256,9 +255,6 @@ private:
     // Component references
     UPROPERTY()
     UDeepTreeEchoExpressionSystem* ExpressionSystem;
-
-    UPROPERTY()
-    UExpressionStateMachine* StateMachine;
 
     UPROPERTY()
     UProceduralAnimationComponent* ProceduralAnim;

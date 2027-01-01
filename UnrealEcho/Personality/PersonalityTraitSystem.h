@@ -157,7 +157,11 @@ struct FHyperChaoticTrait
 
 /**
  * Personality Trait System Component
- * Manages all personality traits and their interactions
+ * Manages all personality traits and their interactions.
+ *
+ * Traits are persona data (input to the character model). This component never
+ * triggers expressions, gestures or emotional events on its own; the character's
+ * visible reactions come only from model replies on FEchoReactionBus.
  */
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class UNREALENGINE_API UPersonalityTraitSystem : public UActorComponent
@@ -198,15 +202,6 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Personality|SuperHotGirl")
     void SetSuperHotGirlParameters(float Confidence, float Charm, float Playfulness);
-
-    UFUNCTION(BlueprintCallable, Category = "Personality|SuperHotGirl")
-    void TriggerFlirtyBehavior(float Intensity);
-
-    UFUNCTION(BlueprintCallable, Category = "Personality|SuperHotGirl")
-    void TriggerConfidentGesture();
-
-    UFUNCTION(BlueprintCallable, Category = "Personality|SuperHotGirl")
-    void TriggerPlayfulExpression();
 
     // ===== Hyper Chaotic Trait =====
 
@@ -267,11 +262,7 @@ public:
 protected:
     // ===== Internal Methods =====
 
-    void UpdateTraitDevelopment(float DeltaTime);
     void ProcessTraitInteractions(float DeltaTime);
-    void ApplyTraitToAvatar();
-    void UpdateChaoticBehavior(float DeltaTime);
-    void UpdateSuperHotGirlBehavior(float DeltaTime);
 
     /** Runs the chosen chaotic event against this component and the avatar on the owner. */
     void DispatchChaoticEvent(FName EventName, float Intensity);
@@ -299,13 +290,6 @@ private:
     UPROPERTY(EditAnywhere, Category = "Personality")
     FHyperChaoticTrait HyperChaoticTrait;
 
-    // ===== Timers and State =====
-
-    float ChaoticEventTimer;
-    float NextChaoticEventTime;
-    float FlirtyBehaviorTimer;
-    float ConfidentGestureTimer;
-
     // ===== Configuration =====
 
     UPROPERTY(EditAnywhere, Category = "Personality")
@@ -313,7 +297,4 @@ private:
 
     UPROPERTY(EditAnywhere, Category = "Personality")
     float TraitInteractionStrength;
-
-    UPROPERTY(EditAnywhere, Category = "Personality")
-    bool bEnableAutonomousBehavior;
 };

@@ -44,8 +44,6 @@ void UExpressionStateMachine::BeginPlay()
         TargetMorphTargets = CurrentMorphTargets;
     }
 
-    InitializeSequences();
-
     UE_LOG(LogTemp, Log, TEXT("ExpressionStateMachine initialized"));
 }
 
