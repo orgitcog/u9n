@@ -2,7 +2,10 @@
 #include "Avatar/Avatar3DComponentEnhanced.h"
 #include "Personality/PersonalityTraitSystem.h"
 #include "Neurochemical/NeurochemicalSimulationComponent.h"
+#include "Avatar/MetaHumanDNABridge.h"
+#include "Avatar/PythonDNACalibWrapper.h"
 #include "Tests/AutomationCommon.h"
+#include "EchoCharacterReaction.h"
 
 // ===== Avatar3DComponentEnhanced Tests =====
 
@@ -95,6 +98,50 @@ bool FAvatar3DSuperHotGirlTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAvatar3DModelReactionTest, 
+    "UnrealEngineCog.Avatar.AppliesModelReaction", 
+    EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FAvatar3DModelReactionTest::RunTest(const FString& Parameters)
+{
+    UAvatar3DComponentEnhanced* AvatarComponent = NewObject<UAvatar3DComponentEnhanced>();
+    
+    TestNotNull(TEXT("Avatar component should be created"), AvatarComponent);
+    
+    if (AvatarComponent)
+    {
+        AvatarComponent->ReactionCharacterName = TEXT("Deep Tree Echo");
+
+        // A reaction as parsed from a model reply is applied as given
+        FEchoCharacterReaction Reaction;
+        Reaction.CharacterName = TEXT("Deep Tree Echo");
+        Reaction.Expression = TEXT("Surprised");
+        Reaction.Intensity = 0.6f;
+        AvatarComponent->ApplyCharacterReaction(Reaction);
+
+        FAvatarEmotionalState State = AvatarComponent->GetCurrentEmotionalState();
+        TestEqual(TEXT("Avatar shows the model-chosen expression"), State.CurrentEmotion, EAvatarEmotionalState::Surprised);
+        TestEqual(TEXT("Avatar uses the model-chosen intensity"), State.EmotionIntensity, 0.6f, 0.01f);
+
+        // A reaction for another character, or with no expression, changes nothing
+        FEchoCharacterReaction Other;
+        Other.CharacterName = TEXT("Someone Else");
+        Other.Expression = TEXT("Angry");
+        Other.Intensity = 1.0f;
+        AvatarComponent->ApplyCharacterReaction(Other);
+
+        FEchoCharacterReaction NoExpression;
+        NoExpression.CharacterName = TEXT("Deep Tree Echo");
+        NoExpression.Utterance = TEXT("(model utterance)");
+        AvatarComponent->ApplyCharacterReaction(NoExpression);
+
+        State = AvatarComponent->GetCurrentEmotionalState();
+        TestEqual(TEXT("Expression unchanged without a matching model reaction"), State.CurrentEmotion, EAvatarEmotionalState::Surprised);
+    }
+    
+    return true;
+}
+
 // ===== PersonalityTraitSystem Tests =====
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPersonalityTraitBasicTest, 
@@ -147,10 +194,17 @@ bool FPersonalitySuperHotGirlTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Confidence should be high"), Trait.Confidence > 0.7f);
         TestTrue(TEXT("Charm should be high"), Trait.Charm > 0.8f);
         
-        // Test behaviors
-        PersonalitySystem->TriggerFlirtyBehavior(0.8f);
-        PersonalitySystem->TriggerConfidentGesture();
-        PersonalitySystem->TriggerPlayfulExpression();
+        // Traits are persona data only: ticking with the trait active must not produce a reaction
+        int32 ReactionCount = 0;
+        const FDelegateHandle Handle = FEchoReactionBus::OnReaction().AddLambda(
+            [&ReactionCount](const FEchoCharacterReaction&) { ++ReactionCount; });
+        for (int32 Step = 0; Step < 10; ++Step)
+        {
+            PersonalitySystem->TickComponent(0.1f, LEVELTICK_All, nullptr);
+        }
+        FEchoReactionBus::OnReaction().Remove(Handle);
+
+        TestEqual(TEXT("Personality traits must not synthesise a character reaction"), ReactionCount, 0);
         
         UE_LOG(LogTemp, Log, TEXT("Super-hot-girl trait test passed"));
     }
@@ -178,10 +232,16 @@ bool FPersonalityHyperChaoticTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Unpredictability should be high"), Trait.UnpredictabilityFactor > 0.5f);
         TestTrue(TEXT("Emotional volatility should be high"), Trait.EmotionalVolatility > 0.5f);
         
-        // Test chaotic behaviors
-        PersonalitySystem->TriggerChaoticEvent();
-        PersonalitySystem->TriggerEmotionalSpike(0.8f);
-        PersonalitySystem->TriggerPatternBreak();
+        // A chaotic persona still produces no reaction of its own: reactions come only from the model
+        int32 ReactionCount = 0;
+        const FDelegateHandle Handle = FEchoReactionBus::OnReaction().AddLambda(
+            [&ReactionCount](const FEchoCharacterReaction&) { ++ReactionCount; });
+        for (int32 Step = 0; Step < 10; ++Step)
+        {
+            PersonalitySystem->TickComponent(0.1f, LEVELTICK_All, nullptr);
+        }
+        FEchoReactionBus::OnReaction().Remove(Handle);
+        TestEqual(TEXT("Hyper-chaotic trait must not synthesise a character reaction"), ReactionCount, 0);
         
         // Test predictability
         float Predictability = PersonalitySystem->GetBehavioralPredictability();
@@ -419,5 +479,96 @@ bool FIntegrationNeurochemicalEmotionTest::RunTest(const FString& Parameters)
         UE_LOG(LogTemp, Log, TEXT("Neurochemical-Emotion integration test passed"));
     }
     
+    return true;
+}
+
+// ===== MetaHuman DNA bridge: the face is the model's choice =====
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanDNANoNeurochemicalFaceWithoutModelTest,
+    "UnrealEngineCog.MetaHumanDNA.NoNeurochemicalFaceWithoutModel",
+    EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMetaHumanDNANoNeurochemicalFaceWithoutModelTest::RunTest(const FString& Parameters)
+{
+    UMetaHumanDNABridge* Bridge = NewObject<UMetaHumanDNABridge>();
+    TestNotNull(TEXT("DNA bridge should be created"), Bridge);
+    if (!Bridge) { return false; }
+
+    TestTrue(TEXT("The expression vocabulary is offered to the model"), Bridge->ExpressionRenderMap.Num() > 0);
+
+    // High dopamine/serotonin used to be rendered as a smile directly; now nothing is rendered
+    // until the model chooses an expression. An empty prompt fails without a model call.
+    FNeurochemicalState State;
+    State.DopamineLevel = 0.95f;
+    State.SerotoninLevel = 0.9f;
+    Bridge->FacialExpressionPromptTemplate.Empty();
+    AddExpectedError(TEXT("No model facial expression"));
+    TMap<FString, float> Weights;
+    Bridge->SyncNeurochemicalStateToBlendShapes(State, Weights);
+
+    TestEqual(TEXT("No blend shape weights before the model chooses an expression"), Weights.Num(), 0);
+    TestTrue(TEXT("No model expression"), Bridge->GetModelFacialExpression().IsEmpty());
+    TestFalse(TEXT("The failed request records an error"), Bridge->GetLastFacialExpressionError().IsEmpty());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanDNANoEmotionFaceWithoutModelTest,
+    "UnrealEngineCog.MetaHumanDNA.NoEmotionFaceWithoutModel",
+    EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMetaHumanDNANoEmotionFaceWithoutModelTest::RunTest(const FString& Parameters)
+{
+    UMetaHumanDNABridge* Bridge = NewObject<UMetaHumanDNABridge>();
+    TestNotNull(TEXT("DNA bridge should be created"), Bridge);
+    if (!Bridge) { return false; }
+
+    TestFalse(TEXT("The emotion prompt template has a default"), Bridge->EmotionFacialExpressionPromptTemplate.IsEmpty());
+
+    // Positive valence and high arousal used to be rendered as Smile/EyeOpen/BrowRaise by a fixed
+    // rule; now nothing is rendered until the model chooses an expression. An empty prompt fails
+    // without a model call.
+    FEmotionalState Emotion;
+    Emotion.Valence = 0.9f;
+    Emotion.Arousal = 0.8f;
+    Emotion.Intensity = 1.0f;
+    Emotion.Happiness = 0.9f;
+    Bridge->EmotionFacialExpressionPromptTemplate.Empty();
+    AddExpectedError(TEXT("No model facial expression"));
+    TMap<FString, float> Weights;
+    Weights.Add(TEXT("Smile_L"), 1.0f); // replaced by the (empty) model render
+    Bridge->SyncEmotionalStateToFacialRig(Emotion, Weights);
+
+    TestEqual(TEXT("No blend shape weights before the model chooses an expression"), Weights.Num(), 0);
+    TestTrue(TEXT("No model expression"), Bridge->GetModelFacialExpression().IsEmpty());
+    TestTrue(TEXT("The failure names the empty template"),
+        Bridge->GetLastFacialExpressionError().Contains(TEXT("EmotionFacialExpressionPromptTemplate")));
+    return true;
+}
+
+// ===== DNACalib wrapper: no simulated DNA data =====
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPythonDNACalibNoSimulationTest,
+    "UnrealEngineCog.MetaHumanDNA.DNACalibWrapperReportsFailureHonestly",
+    EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FPythonDNACalibNoSimulationTest::RunTest(const FString& Parameters)
+{
+    // Every failure below is logged as an error by the wrapper
+    AddExpectedError(TEXT("Python wrapper error"), EAutomationExpectedErrorFlags::Contains, 0);
+
+    FPythonDNACalibWrapper Wrapper;
+    TestFalse(TEXT("Initialize fails for a missing DNACalib folder"),
+              Wrapper.Initialize(FPaths::ProjectSavedDir() / TEXT("NoSuchDNACalibFolder")));
+    TestFalse(TEXT("The failure says why"), Wrapper.GetLastError().IsEmpty());
+
+    // Without the real bindings nothing is reported as loaded, saved or edited, and no rig data exists
+    TestFalse(TEXT("LoadDNA fails"), Wrapper.LoadDNA(TEXT("Missing.dna")));
+    TestFalse(TEXT("SaveDNA fails"), Wrapper.SaveDNA(FPaths::ProjectSavedDir() / TEXT("Out.dna")));
+    TestFalse(TEXT("RenameJoint fails"), Wrapper.RenameJoint(TEXT("jaw"), TEXT("jaw2")));
+    TestFalse(TEXT("RemoveJoint fails"), Wrapper.RemoveJoint(TEXT("jaw")));
+    TestEqual(TEXT("No joint names"), Wrapper.GetJointNames().Num(), 0);
+    TestEqual(TEXT("No blend shape names"), Wrapper.GetBlendShapeNames().Num(), 0);
+    TestTrue(TEXT("No rig definition name"), Wrapper.GetDNADatabaseName().IsEmpty());
+    TestTrue(TEXT("No Python call result"), Wrapper.CallPythonFunction(TEXT("os.getcwd"), {}).IsEmpty());
     return true;
 }

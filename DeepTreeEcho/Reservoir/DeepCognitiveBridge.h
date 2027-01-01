@@ -29,23 +29,8 @@
 #include "Components/ActorComponent.h"
 #include "DeepTreeEchoReservoir.h"
 #include "ReservoirCognitiveIntegration.h"
+#include "../Echobeats/EchobeatStreamTypes.h"
 #include "DeepCognitiveBridge.generated.h"
-
-/**
- * Cognitive Stream Type
- */
-UENUM(BlueprintType)
-enum class ECognitiveStreamType : uint8
-{
-    /** Pivotal relevance realization - present commitment */
-    Pivotal UMETA(DisplayName = "Pivotal"),
-    
-    /** Affordance interaction - past performance */
-    Affordance UMETA(DisplayName = "Affordance"),
-    
-    /** Salience simulation - future potential */
-    Salience UMETA(DisplayName = "Salience")
-};
 
 /**
  * 4E Cognition Dimension

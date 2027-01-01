@@ -4,6 +4,8 @@
 #include "Components/ActorComponent.h"
 #include "DeepTreeEchoExpressionSystem.generated.h"
 
+struct FEchoCharacterReaction;
+
 /**
  * Deep-Tree-Echo Expression System
  *
@@ -413,6 +415,22 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Cognitive")
     void SetCognitiveState(ECognitiveState NewState);
 
+    /** Intensity [0,1] of the model reaction currently shown (0 before any reaction). */
+    UFUNCTION(BlueprintPure, Category = "Expression")
+    float GetReactionIntensity() const { return ReactionIntensity; }
+
+    /** Asks the model for a reaction to the current cognitive state. False if a request is already pending. */
+    UFUNCTION(BlueprintCallable, Category = "Reaction")
+    bool RequestModelReaction();
+
+    /** Last model/validation error for reaction requests (system status, never shown as the character). */
+    UFUNCTION(BlueprintPure, Category = "Reaction")
+    FString GetLastReactionError() const { return LastReactionError; }
+
+    /** Names the model may choose from: expression presets and micro-expressions. */
+    UFUNCTION(BlueprintPure, Category = "Reaction")
+    static TArray<FString> GetReactionVocabulary();
+
     /** Get current cognitive state */
     UFUNCTION(BlueprintPure, Category = "Cognitive")
     ECognitiveState GetCurrentCognitiveState() const { return CurrentCognitiveState; }
@@ -537,6 +555,35 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Echobeats")
     void OnEchobeatsStep(int32 StepNumber);
 
+    UFUNCTION(BlueprintPure, Category = "Echobeats")
+    FEchobeatsStep GetCurrentEchobeatsStep() const { return CurrentEchobeatsStep; }
+
+    // ========== Model Reaction Configuration ==========
+
+    /** Only reactions for this character are rendered; empty = the owning actor's name, and all reactions are accepted. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reaction")
+    FString ReactionCharacterName;
+
+    /** Ask the model for a reaction when the recorded cognitive state changes. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reaction")
+    bool bRequestReactionOnCognitiveStateChange = true;
+
+    /** Minimum seconds between reaction requests. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reaction", meta = (ClampMin = "0.0"))
+    float MinSecondsBetweenReactionRequests = 4.0f;
+
+    /** Drive visemes from the utterance of each model reaction. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reaction")
+    bool bDriveVisemesFromUtterance = true;
+
+    /**
+     * Prompt template (model input). Slots: {character}, {previous_state}, {state}, {echobeats_step},
+     * {echobeats_phase}, {speaking}, {current_expression}, {expressions}. The model's JSON reply is validated
+     * against {expressions} and broadcast on the reaction bus.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reaction", meta = (MultiLine = "true"))
+    FString ReactionPromptTemplate;
+
     // ========== Output ==========
 
     /** Get current morph targets for application to skeletal mesh */
@@ -612,11 +659,15 @@ protected:
     ECognitiveState CurrentCognitiveState;
 
     UPROPERTY()
+    ECognitiveState PreviousCognitiveState;
+
+    UPROPERTY()
     FDeepTreeEchoMorphTargets CurrentMorphTargets;
 
     UPROPERTY()
     FDeepTreeEchoMorphTargets TargetMorphTargets;
 
+    /** Physiological layer (blink, breathing, micro-expressions); rebuilt each tick. */
     UPROPERTY()
     FDeepTreeEchoMorphTargets ProceduralMorphTargets;
 

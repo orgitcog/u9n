@@ -3,22 +3,14 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Sound/SoundBase.h"
+#include "Avatar/AvatarEmotionalState.h"
 #include "AudioManagerComponent.generated.h"
 
 // Forward declarations
 class UAudioComponent;
 
-UENUM(BlueprintType)
-enum class EAvatarEmotionalState : uint8
-{
-    Neutral UMETA(DisplayName = "Neutral"),
-    Happy UMETA(DisplayName = "Happy"),
-    Sad UMETA(DisplayName = "Sad"),
-    Excited UMETA(DisplayName = "Excited"),
-    Angry UMETA(DisplayName = "Angry"),
-    Flirty UMETA(DisplayName = "Flirty"),
-    Surprised UMETA(DisplayName = "Surprised")
-};
+/** Text the avatar is saying (for captions/subtitles). Only model-produced utterances reach Speak(). */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAvatarSpeechCaption, const FString&, Text);
 
 /** A Speak() request waiting for synthesized audio. */
 USTRUCT(BlueprintType)
@@ -64,6 +56,7 @@ public:
     UAudioManagerComponent();
 
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
     // Voice System
@@ -105,6 +98,13 @@ public:
 
     UPROPERTY(BlueprintAssignable, Category = "Audio|Voice")
     FOnSpeechPlaybackStarted OnSpeechPlaybackStarted;
+
+    /** True when a TTS endpoint and model are configured. */
+    UFUNCTION(BlueprintPure, Category = "Audio|Voice")
+    bool IsTextToSpeechConfigured() const;
+
+    UPROPERTY(BlueprintAssignable, Category = "Audio|Voice")
+    FOnAvatarSpeechCaption OnSpeechCaption;
 
     UFUNCTION(BlueprintCallable, Category = "Audio|Voice")
     void SetVoicePitch(float Pitch);

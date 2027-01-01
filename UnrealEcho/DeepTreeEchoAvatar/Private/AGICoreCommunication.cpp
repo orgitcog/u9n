@@ -7,6 +7,8 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogAGICoreComm, Log, All);
 
+DEFINE_LOG_CATEGORY_STATIC(LogAGICoreComm, Log, All);
+
 AAGICoreCommunication::AAGICoreCommunication()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -218,9 +220,10 @@ void AAGICoreCommunication::Dispatch(const FAGIStateUpdateMessage& Message)
 	LastStateUpdate = Message;
 	OnAGIStateUpdate.Broadcast(Message);
 
+	// Only commands issued by the AGI core itself are executed.
 	if (PCGManager)
 	{
-		for (const FPCGCommand& Command : Message.PCGCommands)
+		for (const FPCGCommand& Command : StateUpdateMessage.PCGCommands)
 		{
 			PCGManager->ExecutePCGCommand(Command);
 		}

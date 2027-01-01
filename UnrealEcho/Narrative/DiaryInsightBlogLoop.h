@@ -303,6 +303,7 @@ public:
     UFUNCTION(BlueprintPure, Category = "Narrative|Loop")
     FNarrativeLoopConfig GetNarrativeConfig() const { return Config; }
 
+    /** Request an insight from the model on the next tick. */
     UFUNCTION(BlueprintCallable, Category = "Narrative|Loop")
     void SetDiaryUpdateInterval(float Interval);
 

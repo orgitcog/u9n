@@ -70,6 +70,8 @@ jobs:
   unit-tests-deeptreeecho:
     name: Unit Tests - DeepTreeEcho
     runs-on: ${{ matrix.os }}
+    env:
+      VCPKG_COMMIT_ID: '53bef8994c541b6561884a8395ea35715ece75db'
     strategy:
       fail-fast: false
       matrix:

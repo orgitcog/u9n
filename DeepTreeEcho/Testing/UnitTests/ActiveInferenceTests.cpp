@@ -18,6 +18,7 @@
 #include <cmath>
 #include <random>
 #include <functional>
+#include <chrono>
 
 namespace {
 
@@ -296,7 +297,10 @@ public:
     double GetFreeEnergy() const { return CurrentBelief.FreeEnergy; }
     
     void SetPreferences(const Vector& preferences) {
-        Model.C = preferences;
+        Model.C.assign(Model.NumObservations, 0.0);
+        for (size_t i = 0; i < std::min(Model.C.size(), preferences.size()); i++) {
+            Model.C[i] = preferences[i];
+        }
     }
     
 private:

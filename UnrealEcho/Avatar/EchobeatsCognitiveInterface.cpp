@@ -7,7 +7,6 @@ UEchobeatsCognitiveInterface::UEchobeatsCognitiveInterface()
     PrimaryComponentTick.TickGroup = TG_PrePhysics;
 
     ExpressionSystem = nullptr;
-    StateMachine = nullptr;
     ProceduralAnim = nullptr;
     Neurochemistry = nullptr;
 
@@ -79,20 +78,6 @@ void UEchobeatsCognitiveInterface::TickComponent(float DeltaTime, ELevelTick Tic
         }
 
         ProcessStepChange(NextStep);
-    }
-
-    // Update external state integration
-    if (bExternalSpeaking && ProceduralAnim)
-    {
-        ProceduralAnim->SetSpeakingState(true);
-    }
-    if (bExternalListening && ProceduralAnim)
-    {
-        ProceduralAnim->SetListeningState(true);
-    }
-    if (bExternalThinking && ProceduralAnim)
-    {
-        ProceduralAnim->SetThinkingState(true);
     }
 }
 
@@ -239,12 +224,6 @@ void UEchobeatsCognitiveInterface::StopCognitiveLoop()
     bLoopRunning = false;
     bLoopPaused = false;
 
-    // Return to neutral
-    if (StateMachine)
-    {
-        StateMachine->ReturnToNeutral(0.5f);
-    }
-
     UE_LOG(LogTemp, Log, TEXT("Echobeats cognitive loop stopped"));
 }
 
@@ -370,6 +349,8 @@ FCognitiveStreamState UEchobeatsCognitiveInterface::GetStreamState(int32 StreamI
 
 void UEchobeatsCognitiveInterface::ReceiveCognitiveUpdate(ECognitiveState NewState, float Confidence)
 {
+    // Records the state; the expression system does not derive an expression from it, but may
+    // ask the model (throttled) how the character reacts and render only the model's reply.
     if (ExpressionSystem)
     {
         // Records the state and re-derives the face from affect
@@ -385,6 +366,7 @@ void UEchobeatsCognitiveInterface::ReceiveCognitiveUpdate(ECognitiveState NewSta
 
 void UEchobeatsCognitiveInterface::ReceiveSpeechUpdate(bool bIsSpeaking, float Amplitude)
 {
+    // Playback of real speech audio: mouth follows the actual amplitude
     bExternalSpeaking = bIsSpeaking;
     ExternalSpeakingAmplitude = bIsSpeaking ? Amplitude : 0.0f;
 
@@ -403,6 +385,7 @@ void UEchobeatsCognitiveInterface::ReceiveSpeechUpdate(bool bIsSpeaking, float A
 
 void UEchobeatsCognitiveInterface::ReceiveListeningUpdate(bool bIsListening)
 {
+    // Recorded only. No canned listening sequence or nodding is played for the character.
     bExternalListening = bIsListening;
 
     if (ProceduralAnim)
@@ -421,6 +404,7 @@ void UEchobeatsCognitiveInterface::ReceiveListeningUpdate(bool bIsListening)
 
 void UEchobeatsCognitiveInterface::ReceiveThinkingUpdate(bool bIsThinking, float Intensity)
 {
+    // Recorded only. No canned thinking expression sequence is played for the character.
     bExternalThinking = bIsThinking;
     ExternalThinkingIntensity = Intensity;
 

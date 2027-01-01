@@ -80,6 +80,8 @@ endif()
 # Set compiler flags
 if(MSVC)
     add_compile_options(/W4)
+    # Expose M_PI and friends from <cmath> on MSVC
+    add_compile_definitions(_USE_MATH_DEFINES)
 else()
     add_compile_options(-Wall -Wextra -pedantic)
     # Suppress deprecated-copy warnings from Eigen 3.3.7 with modern GCC
@@ -115,6 +117,7 @@ endif()
 # Add ReservoirCpp subdirectory
 add_subdirectory(ReservoirEcho/reservoircpp_cpp)
 
+
 # ============================================================================
 # Dependencies for Testing
 # ============================================================================
@@ -136,10 +139,14 @@ if(BUILD_TESTING OR BUILD_E2E_TESTS)
     
     if(NOT GTest_FOUND)
         include(FetchContent)
+        # Release archive rather than a git clone: no dependency on the runner's git, whose
+        # version string CMake's ExternalProject failed to parse on windows-latest.
+        if(POLICY CMP0135)  # CMake >= 3.24: extracted files get extraction-time timestamps
+            cmake_policy(SET CMP0135 NEW)
+        endif()
         FetchContent_Declare(
             googletest
-            GIT_REPOSITORY https://github.com/google/googletest.git
-            GIT_TAG v1.14.0
+            URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.tar.gz
         )
         set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
         FetchContent_MakeAvailable(googletest)
@@ -188,21 +195,29 @@ if(BUILD_TESTING)
     list(FILTER UNIT_TEST_SOURCES EXCLUDE REGEX "AutonomyPipelineHeadlessTests.cpp")
     
     if(UNIT_TEST_SOURCES)
-        add_executable(DeepTreeEchoUnitTests ${UNIT_TEST_SOURCES})
-        target_link_libraries(DeepTreeEchoUnitTests
-            GTest::gtest
-            GTest::gtest_main
-            GTest::gmock
-            Threads::Threads
-            Eigen3::Eigen
-        )
-        target_include_directories(DeepTreeEchoUnitTests PRIVATE
-            ${CMAKE_SOURCE_DIR}/DeepTreeEcho
-            ${CMAKE_SOURCE_DIR}/ReservoirEcho/reservoircpp_cpp/include
-        )
-        gtest_discover_tests(DeepTreeEchoUnitTests
-            WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-            PROPERTIES LABELS "unit"
+        set(DEEP_TREE_ECHO_UNIT_TEST_TARGETS)
+        foreach(UNIT_TEST_SOURCE ${UNIT_TEST_SOURCES})
+            get_filename_component(UNIT_TEST_NAME ${UNIT_TEST_SOURCE} NAME_WE)
+            add_executable(${UNIT_TEST_NAME} ${UNIT_TEST_SOURCE})
+            target_link_libraries(${UNIT_TEST_NAME}
+                GTest::gtest
+                GTest::gtest_main
+                Threads::Threads
+                Eigen3::Eigen
+            )
+            target_include_directories(${UNIT_TEST_NAME} PRIVATE
+                ${CMAKE_SOURCE_DIR}/DeepTreeEcho
+                ${CMAKE_SOURCE_DIR}/ReservoirEcho/reservoircpp_cpp/include
+            )
+            gtest_discover_tests(${UNIT_TEST_NAME}
+                WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+                PROPERTIES LABELS "unit"
+            )
+            list(APPEND DEEP_TREE_ECHO_UNIT_TEST_TARGETS ${UNIT_TEST_NAME})
+        endforeach()
+
+        add_custom_target(DeepTreeEchoUnitTests
+            DEPENDS ${DEEP_TREE_ECHO_UNIT_TEST_TARGETS}
         )
         message(STATUS "Standalone unit tests configured (UE-dependent tests excluded for standalone build)")
         message(STATUS "  NOTE: Full test suite runs within Unreal Engine environment")
@@ -269,7 +284,6 @@ if(BUILD_E2E_TESTS)
         target_link_libraries(${E2E_NAME}
             GTest::gtest
             GTest::gtest_main
-            GTest::gmock
             Threads::Threads
             Eigen3::Eigen
         )

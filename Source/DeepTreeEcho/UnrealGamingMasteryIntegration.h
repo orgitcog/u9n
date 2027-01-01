@@ -304,6 +304,18 @@ struct FVisualFeedbackConfig
  * - Key moment extraction
  * - Performance comparison
  */
+/** The character's model recommended Combo (moves from ComboMoveVocabulary) for CurrentState. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnComboRecommended, const FString&, CurrentState, const TArray<FString>&, Combo);
+
+/** A combo request failed; Error is a system message, nothing was recommended. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnComboRecommendationFailed, const FString&, CurrentState, const FString&, Error);
+
+/** The character's model chose Transition to reach TargetAction. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnAnimationTransitionChosen, const FString&, TargetAction, const FString&, Transition);
+
+/** An animation-transition request failed; Error is a system message, nothing was chosen. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnAnimationTransitionFailed, const FString&, TargetAction, const FString&, Error);
+
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class DEEPTREEECHO_API UUnrealGamingMasteryIntegration : public UActorComponent
 {
@@ -424,9 +436,12 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Integration|Input")
     TMap<FString, float> AnalyzeInputSequence(const TArray<FString>& InputSequence) const;
 
-    /** Get input improvement suggestions */
+    /**
+     * Ask the companion (model) for input improvement suggestions based on the measured input
+     * timing quality. Result arrives on OnCoachingReady / OnCoachingFailed (topic "input_improvement").
+     */
     UFUNCTION(BlueprintCallable, Category = "Integration|Input")
-    TArray<FString> GetInputImprovementSuggestions() const;
+    void RequestInputImprovementSuggestions();
 
     // ========================================
     // MOVEMENT SYSTEM INTEGRATION
@@ -472,9 +487,44 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Integration|Combat")
     float GetOptimalAttackTiming(AActor* Target) const;
 
-    /** Get combo recommendation */
+    /**
+     * Asks the character's model to write a combo for CurrentState (e.g. "neutral", "advantage"),
+     * given the measured combat analysis and recent inputs. Asynchronous: the combo, validated
+     * against ComboMoveVocabulary, arrives on OnComboRecommended and is kept as the last
+     * recommendation; on failure OnComboRecommendationFailed fires, the error is logged and kept in
+     * LastComboRecommendationError, and nothing is recommended.
+     */
     UFUNCTION(BlueprintCallable, Category = "Integration|Combat")
+    void RequestComboRecommendation(const FString& CurrentState);
+
+    /** The model's last combo for CurrentState, or empty if it has not written one for that state. */
+    UFUNCTION(BlueprintPure, Category = "Integration|Combat")
     TArray<FString> GetComboRecommendation(const FString& CurrentState) const;
+
+    /** Moves the model may compose combos from. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Integration|Combat")
+    TArray<FString> ComboMoveVocabulary;
+
+    /**
+     * Instruction sent to the model by RequestComboRecommendation. Slots: {state}, {moves},
+     * {max_length}, {metrics}, {recent_inputs}. The reply must be {"combo": ["<move>", ...]}.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Integration|Combat", meta = (MultiLine = true))
+    FString ComboPromptTemplate;
+
+    /** Longest combo the model may write. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Integration|Combat", meta = (ClampMin = "1"))
+    int32 MaxComboLength = 6;
+
+    /** Last combo-request failure, or empty. */
+    UPROPERTY(BlueprintReadOnly, Category = "Integration|Combat")
+    FString LastComboRecommendationError;
+
+    UPROPERTY(BlueprintAssignable, Category = "Integration|Events")
+    FOnComboRecommended OnComboRecommended;
+
+    UPROPERTY(BlueprintAssignable, Category = "Integration|Events")
+    FOnComboRecommendationFailed OnComboRecommendationFailed;
 
     /** Predict enemy attack */
     UFUNCTION(BlueprintCallable, Category = "Integration|Combat")
@@ -500,7 +550,14 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Integration|AI")
     void ModelOpponentBehavior(AActor* Opponent, const FString& ObservedAction);
 
-    /** Get counter-strategy for opponent */
+    /**
+     * Ask the model (via GamingMasterySystem->RequestCounterStrategy) to choose a counter-strategy
+     * for this opponent; the answer arrives on GamingMasterySystem->OnCounterStrategyChosen.
+     */
+    UFUNCTION(BlueprintCallable, Category = "Integration|AI")
+    void RequestCounterStrategyForOpponent(AActor* Opponent);
+
+    /** The model's last counter-strategy for this opponent, or empty if it has not chosen one */
     UFUNCTION(BlueprintCallable, Category = "Integration|AI")
     FString GetCounterStrategyForOpponent(AActor* Opponent) const;
 
@@ -512,17 +569,51 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Integration|Animation")
     void AnalyzeAnimationState(UAnimInstance* AnimInstance);
 
-    /** Get cancel window */
+    /**
+     * Current or next cancel window of the active montage, from notify states whose name contains
+     * "Cancel"; times normalized to the montage length. False when none is authored/playing.
+     */
     UFUNCTION(BlueprintCallable, Category = "Integration|Animation")
     bool GetCancelWindow(UAnimInstance* AnimInstance, FString& OutCancelType, float& OutWindowStart, float& OutWindowEnd);
 
-    /** Predict animation completion */
+    /** Progress of the active montage in [0, 1]; returns -1 when unknown (no montage playing) */
     UFUNCTION(BlueprintCallable, Category = "Integration|Animation")
     float PredictAnimationCompletion(UAnimInstance* AnimInstance) const;
 
-    /** Get optimal animation transition */
+    /**
+     * Ask the character's model to choose the transition to TargetAction from
+     * AnimationTransitionVocabulary, given the active montage, its progress and cancel window.
+     * Asynchronous: the answer arrives on OnAnimationTransitionChosen and is kept; on failure
+     * OnAnimationTransitionFailed fires, the error is logged and kept in LastAnimationTransitionError,
+     * and nothing is chosen.
+     */
+    UFUNCTION(BlueprintCallable, Category = "Integration|Animation")
+    void RequestOptimalAnimationTransition(UAnimInstance* AnimInstance, const FString& TargetAction);
+
+    /** The model's last transition to TargetAction, or empty if it has not chosen one */
     UFUNCTION(BlueprintCallable, Category = "Integration|Animation")
     FString GetOptimalAnimationTransition(UAnimInstance* AnimInstance, const FString& TargetAction) const;
+
+    /** The game's authored animation transitions the model may choose from (empty = unavailable) */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Integration|Animation")
+    TArray<FString> AnimationTransitionVocabulary;
+
+    /**
+     * Instruction sent to the model by RequestOptimalAnimationTransition. Slots: {current_animation},
+     * {progress}, {cancel_window}, {target}, {transitions}. The reply must be {"transition": "<transition>"}.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Integration|Animation", meta = (MultiLine = true))
+    FString AnimationTransitionPromptTemplate;
+
+    /** Last animation-transition request failure, or empty. */
+    UPROPERTY(BlueprintReadOnly, Category = "Integration|Animation")
+    FString LastAnimationTransitionError;
+
+    UPROPERTY(BlueprintAssignable, Category = "Integration|Events")
+    FOnAnimationTransitionChosen OnAnimationTransitionChosen;
+
+    UPROPERTY(BlueprintAssignable, Category = "Integration|Events")
+    FOnAnimationTransitionFailed OnAnimationTransitionFailed;
 
     // ========================================
     // VISUAL FEEDBACK SYSTEM
@@ -620,9 +711,12 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Integration|Training")
     void ExitTrainingMode();
 
-    /** Get training guidance */
+    /**
+     * Ask the companion (model) for guidance on the skill being trained. Result arrives on
+     * OnCoachingReady / OnCoachingFailed (topic "training_guidance").
+     */
     UFUNCTION(BlueprintCallable, Category = "Integration|Training")
-    FString GetTrainingGuidance() const;
+    void RequestTrainingGuidance();
 
     /** Set training difficulty */
     UFUNCTION(BlueprintCallable, Category = "Integration|Training")
@@ -636,8 +730,8 @@ public:
     // EVENTS
     // ========================================
 
-    /** Called when skill execution is analyzed */
-    DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnSkillExecutionAnalyzed, const FString&, SkillName, float, Quality, const FString&, Feedback);
+    /** Called when skill execution is analyzed (measured timing quality only; spoken feedback comes via RequestInputImprovementSuggestions) */
+    DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnSkillExecutionAnalyzed, const FString&, SkillName, float, Quality);
     UPROPERTY(BlueprintAssignable, Category = "Integration|Events")
     FOnSkillExecutionAnalyzed OnSkillExecutionAnalyzed;
 
@@ -655,6 +749,14 @@ public:
     DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnOpportunityDetected, const FString&, OpportunityType, float, Value, float, TimeWindow);
     UPROPERTY(BlueprintAssignable, Category = "Integration|Events")
     FOnOpportunityDetected OnOpportunityDetected;
+
+    /** Model-written coaching for the player (see EchoCoaching) */
+    UPROPERTY(BlueprintAssignable, Category = "Integration|Events")
+    FOnCompanionCoaching OnCoachingReady;
+
+    /** A coaching request failed; nothing was said */
+    UPROPERTY(BlueprintAssignable, Category = "Integration|Events")
+    FOnCompanionCoachingFailed OnCoachingFailed;
 
 private:
     // ========================================
@@ -690,6 +792,23 @@ private:
 
     /** Last game state features */
     TArray<float> LastGameStateFeatures;
+
+    /** Model-written combos by the state they were requested for */
+    TMap<FString, TArray<FString>> ComboRecommendations;
+
+    /** Incremented per RequestComboRecommendation; stale replies are discarded */
+    int32 ComboRequestSerial = 0;
+
+    void HandleComboReply(int32 RequestSerial, const FString& CurrentState, bool bSuccess, const FString& TextOrError);
+
+    /** Model-chosen animation transitions by target action */
+    TMap<FString, FString> AnimationTransitions;
+
+    /** Incremented per RequestOptimalAnimationTransition; stale replies are discarded */
+    int32 AnimationTransitionRequestSerial = 0;
+
+    void HandleAnimationTransitionReply(int32 RequestSerial, const FString& TargetAction, TArray<FString> OfferedTransitions,
+                                        bool bSuccess, const FString& TextOrError);
 
     // ========================================
     // INTERNAL METHODS

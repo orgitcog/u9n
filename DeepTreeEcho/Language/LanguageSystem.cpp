@@ -267,7 +267,7 @@ void ULanguageSystem::StartConversation(const FString& InitialTopic)
     SetDialogueState(EDialogueState::Listening);
 }
 
-FGeneratedResponse ULanguageSystem::ProcessUtterance(const FString& Speaker, const FString& Text)
+FString ULanguageSystem::ProcessUtterance(const FString& Speaker, const FString& Text)
 {
     SetDialogueState(EDialogueState::Processing);
 
@@ -285,7 +285,6 @@ FGeneratedResponse ULanguageSystem::ProcessUtterance(const FString& Speaker, con
 
     AddTurnToHistory(Turn);
 
-    // Update mentioned entities
     for (const FString& Entity : Parsed.Entities)
     {
         DialogueContext.MentionedEntities.AddUnique(Entity);
@@ -348,7 +347,7 @@ TArray<FDialogueTurn> ULanguageSystem::GetTurnHistory() const
 }
 
 // ========================================
-// RESPONSE GENERATION
+// RESPONSE GENERATION (prompt templates -> model)
 // ========================================
 
 namespace
@@ -441,33 +440,33 @@ FGeneratedResponse ULanguageSystem::GenerateResponse(const FParsedUtterance& Inp
     return MakePendingResponse(RequestEmotionalResponse(Input, Tone), Input.SpeechAct, Tone);
 }
 
-FGeneratedResponse ULanguageSystem::GenerateEmotionalResponse(const FParsedUtterance& Input, float EmotionalTone)
+FString ULanguageSystem::RequestEmotionalResponse(const FParsedUtterance& Input, float EmotionalTone)
 {
     return MakePendingResponse(RequestEmotionalResponse(Input, EmotionalTone), Input.SpeechAct, EmotionalTone);
 }
 
-FGeneratedResponse ULanguageSystem::GenerateClarification(const FString& UnclearAspect)
+FString ULanguageSystem::RequestClarification(const FString& UnclearAspect)
 {
     return MakePendingResponse(RequestClarification(UnclearAspect), ESpeechAct::Question, GetCurrentEmotionalTone());
 }
 
-FGeneratedResponse ULanguageSystem::GenerateAcknowledgment()
+FString ULanguageSystem::RequestAcknowledgment()
 {
     return MakePendingResponse(RequestAcknowledgment(), ESpeechAct::Acknowledgment, GetCurrentEmotionalTone());
 }
 
-FGeneratedResponse ULanguageSystem::GenerateGreeting(const FString& RecipientName)
+FString ULanguageSystem::RequestGreeting(const FString& RecipientName)
 {
     return MakePendingResponse(RequestGreeting(RecipientName), ESpeechAct::Greeting, GetCurrentEmotionalTone());
 }
 
-FGeneratedResponse ULanguageSystem::GenerateFarewell()
+FString ULanguageSystem::RequestFarewell()
 {
     return MakePendingResponse(RequestFarewell(), ESpeechAct::Farewell, GetCurrentEmotionalTone());
 }
 
 // ========================================
-// NARRATIVE GENERATION
+// NARRATIVE GENERATION (prompt templates -> model)
 // ========================================
 
 FString ULanguageSystem::RequestNarrative(const FString& Subject, const TArray<FString>& Events)
@@ -558,7 +557,7 @@ FNarrativeElement ULanguageSystem::GenerateNarrative(const FString& Subject, con
     return Pending;
 }
 
-FNarrativeElement ULanguageSystem::GenerateSelfNarrative()
+FString ULanguageSystem::RequestSelfNarrative()
 {
     FNarrativeElement Pending = MakePendingNarrative(RequestSelfNarrative(), TEXT("Self-Description"));
     Pending.Characters.Add(AgentName);

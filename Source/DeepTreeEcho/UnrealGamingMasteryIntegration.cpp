@@ -8,6 +8,7 @@
 #include "Perception/AIPerceptionComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
 #include "DeepTreeEchoCore.h"
@@ -17,6 +18,22 @@ UUnrealGamingMasteryIntegration::UUnrealGamingMasteryIntegration()
 {
     PrimaryComponentTick.bCanEverTick = true;
     PrimaryComponentTick.TickInterval = 0.0f; // Every frame
+
+    ComboMoveVocabulary = { TEXT("light_attack"), TEXT("heavy_attack"), TEXT("special_attack"),
+                            TEXT("block"), TEXT("dodge"), TEXT("counter"), TEXT("grab") };
+
+    ComboPromptTemplate = TEXT(
+        "You are Deep Tree Echo, fighting in a real-time game. You are in a {state} position. "
+        "Your measured combat performance:\n{metrics}\nYour most recent inputs: {recent_inputs}.\n"
+        "Choose the combo you will use next: a sequence of 1 to {max_length} moves, each exactly one of: {moves}. "
+        "Reply with only a JSON object: {\"combo\": [\"<move>\", ...]}");
+
+    AnimationTransitionPromptTemplate = TEXT(
+        "You are Deep Tree Echo, controlling your own body in a real-time game. "
+        "Your current animation: {current_animation}, {progress} complete. Cancel window: {cancel_window}.\n"
+        "You want to perform: {target}.\n"
+        "Choose the animation transition you will use to get there. It must be exactly one of: {transitions}. "
+        "Reply with only a JSON object: {\"transition\": \"<transition>\"}");
 }
 
 void UUnrealGamingMasteryIntegration::BeginPlay()
@@ -153,12 +170,8 @@ void UUnrealGamingMasteryIntegration::ProcessInputAction(const FString& ActionNa
         GamingMasterySystem->UpdateSkillProficiency(ActionName, TimingQuality, 0.1f);
     }
 
-    // Broadcast skill execution analysis
-    FString Feedback = TimingQuality > 0.8f ? TEXT("Excellent timing!") :
-                       TimingQuality > 0.6f ? TEXT("Good execution") :
-                       TimingQuality > 0.4f ? TEXT("Room for improvement") :
-                       TEXT("Practice timing");
-    OnSkillExecutionAnalyzed.Broadcast(ActionName, TimingQuality, Feedback);
+    // Broadcast the measured execution quality (no canned feedback text)
+    OnSkillExecutionAnalyzed.Broadcast(ActionName, TimingQuality);
 }
 
 float UUnrealGamingMasteryIntegration::GetOptimizedInputTiming(const FString& ActionName) const
@@ -267,46 +280,41 @@ TMap<FString, float> UUnrealGamingMasteryIntegration::AnalyzeInputSequence(const
     return Analysis;
 }
 
-TArray<FString> UUnrealGamingMasteryIntegration::GetInputImprovementSuggestions() const
+void UUnrealGamingMasteryIntegration::RequestInputImprovementSuggestions()
 {
-    TArray<FString> Suggestions;
+    const FString Topic = TEXT("input_improvement");
+    if (InputHistory.Num() == 0)
+    {
+        OnCoachingFailed.Broadcast(Topic, TEXT("no inputs recorded yet"));
+        return;
+    }
 
-    // Analyze input history for patterns
+    // Measure average timing quality per input
     TMap<FString, float> InputQuality;
     TMap<FString, int32> InputCounts;
-
     for (const auto& Input : InputHistory)
     {
-        float Quality = AnalyzeInputTiming(Input.Key, Input.Value);
-
-        if (InputQuality.Contains(Input.Key))
-        {
-            InputQuality[Input.Key] += Quality;
-            InputCounts[Input.Key]++;
-        }
-        else
-        {
-            InputQuality.Add(Input.Key, Quality);
-            InputCounts.Add(Input.Key, 1);
-        }
+        InputQuality.FindOrAdd(Input.Key) += AnalyzeInputTiming(Input.Key, Input.Value);
+        InputCounts.FindOrAdd(Input.Key) += 1;
     }
 
-    // Find inputs with low average quality
+    FString Metrics = FString::Printf(TEXT("recent inputs analysed: %d\n"), InputHistory.Num());
+    TArray<FString> WeakInputs;
     for (const auto& Pair : InputQuality)
     {
-        float AvgQuality = Pair.Value / InputCounts[Pair.Key];
+        const int32 Count = InputCounts[Pair.Key];
+        const float AvgQuality = Pair.Value / Count;
+        Metrics += FString::Printf(TEXT("input %s: %d presses, average timing quality %.0f%%\n"),
+                                   *Pair.Key, Count, 100.0f * AvgQuality);
         if (AvgQuality < 0.6f)
         {
-            Suggestions.Add(FString::Printf(TEXT("Practice %s timing (avg quality: %.1f%%)"), *Pair.Key, AvgQuality * 100.0f));
+            WeakInputs.Add(FString::Printf(TEXT("%s (%.0f%%)"), *Pair.Key, 100.0f * AvgQuality));
         }
     }
 
-    if (Suggestions.Num() == 0)
-    {
-        Suggestions.Add(TEXT("Input execution is good! Focus on strategic decision-making."));
-    }
-
-    return Suggestions;
+    TMap<FString, FString> Slots;
+    Slots.Add(TEXT("weak_inputs"), WeakInputs.Num() ? FString::Join(WeakInputs, TEXT(", ")) : FString(TEXT("none")));
+    EchoCoaching::RequestFromTemplate(this, Topic, Slots, Metrics, &OnCoachingReady, &OnCoachingFailed);
 }
 
 // ========================================
@@ -608,29 +616,115 @@ float UUnrealGamingMasteryIntegration::GetOptimalAttackTiming(AActor* Target) co
     return 0.0f;
 }
 
+void UUnrealGamingMasteryIntegration::RequestComboRecommendation(const FString& CurrentState)
+{
+    if (ComboMoveVocabulary.Num() == 0)
+    {
+        LastComboRecommendationError = TEXT("ComboMoveVocabulary is empty");
+        UE_LOG(LogTemp, Error, TEXT("UnrealGamingMasteryIntegration: %s"), *LastComboRecommendationError);
+        OnComboRecommendationFailed.Broadcast(CurrentState, LastComboRecommendationError);
+        return;
+    }
+
+    const FString Metrics = FString::Printf(
+        TEXT("accuracy %.2f\ndamage efficiency %.2f\nreaction time %.2f s\ncombo execution rate %.2f\n")
+        TEXT("positioning %.2f\ntarget prioritization %.2f\ncooldown management %.2f"),
+        CombatAnalysis.Accuracy, CombatAnalysis.DamageEfficiency, CombatAnalysis.ReactionTime,
+        CombatAnalysis.ComboExecutionRate, CombatAnalysis.PositioningScore,
+        CombatAnalysis.TargetPrioritization, CombatAnalysis.CooldownManagement);
+
+    TArray<FString> Recent;
+    for (int32 Index = FMath::Max(0, InputHistory.Num() - 8); Index < InputHistory.Num(); ++Index)
+    {
+        Recent.Add(InputHistory[Index].Key);
+    }
+
+    TMap<FString, FString> Slots;
+    Slots.Add(TEXT("state"), CurrentState);
+    Slots.Add(TEXT("moves"), FString::Join(ComboMoveVocabulary, TEXT(", ")));
+    Slots.Add(TEXT("max_length"), FString::FromInt(FMath::Max(1, MaxComboLength)));
+    Slots.Add(TEXT("metrics"), Metrics);
+    Slots.Add(TEXT("recent_inputs"), Recent.Num() ? FString::Join(Recent, TEXT(", ")) : FString(TEXT("none yet")));
+
+    TArray<FEchoModelMessage> Messages;
+    Messages.Add(FEchoModelMessage(TEXT("user"), UEchoModelClient::FillPrompt(ComboPromptTemplate, Slots)));
+
+    const int32 RequestSerial = ++ComboRequestSerial;
+    TWeakObjectPtr<UUnrealGamingMasteryIntegration> WeakThis(this);
+    UEchoModelClient::Get()->Chat(Messages, FOnEchoModelReply::CreateLambda(
+        [WeakThis, RequestSerial, CurrentState](bool bSuccess, const FString& TextOrError)
+        {
+            if (UUnrealGamingMasteryIntegration* Self = WeakThis.Get())
+            {
+                Self->HandleComboReply(RequestSerial, CurrentState, bSuccess, TextOrError);
+            }
+        }), 0.7f);
+}
+
+void UUnrealGamingMasteryIntegration::HandleComboReply(int32 RequestSerial, const FString& CurrentState,
+                                                       bool bSuccess, const FString& TextOrError)
+{
+    if (RequestSerial != ComboRequestSerial)
+    {
+        return; // superseded by a newer request
+    }
+
+    auto Fail = [this, &CurrentState](const FString& Error)
+    {
+        LastComboRecommendationError = Error;
+        UE_LOG(LogTemp, Error, TEXT("UnrealGamingMasteryIntegration: no model combo for '%s': %s"), *CurrentState, *Error);
+        OnComboRecommendationFailed.Broadcast(CurrentState, Error);
+    };
+
+    if (!bSuccess)
+    {
+        Fail(TextOrError);
+        return;
+    }
+
+    TSharedPtr<FJsonObject> Json;
+    const TArray<TSharedPtr<FJsonValue>>* MoveValues = nullptr;
+    if (!UEchoModelClient::ParseJsonObject(TextOrError, Json) || !Json->TryGetArrayField(TEXT("combo"), MoveValues) ||
+        !MoveValues || MoveValues->Num() == 0)
+    {
+        Fail(FString::Printf(TEXT("model reply is not the requested JSON: %s"), *TextOrError.Left(200)));
+        return;
+    }
+    if (MoveValues->Num() > FMath::Max(1, MaxComboLength))
+    {
+        Fail(FString::Printf(TEXT("model combo has %d moves, more than %d"), MoveValues->Num(), MaxComboLength));
+        return;
+    }
+
+    TArray<FString> Combo;
+    for (const TSharedPtr<FJsonValue>& Value : *MoveValues)
+    {
+        FString Move;
+        if (!Value.IsValid() || !Value->TryGetString(Move))
+        {
+            Fail(TEXT("model combo contains a non-string move"));
+            return;
+        }
+        Move.TrimStartAndEndInline();
+        const FString* Known = ComboMoveVocabulary.FindByPredicate(
+            [&Move](const FString& Candidate) { return Candidate.Equals(Move, ESearchCase::IgnoreCase); });
+        if (!Known)
+        {
+            Fail(FString::Printf(TEXT("model chose a move outside the vocabulary: %s"), *Move));
+            return;
+        }
+        Combo.Add(*Known);
+    }
+
+    LastComboRecommendationError.Reset();
+    ComboRecommendations.Add(CurrentState, Combo);
+    OnComboRecommended.Broadcast(CurrentState, Combo);
+}
+
 TArray<FString> UUnrealGamingMasteryIntegration::GetComboRecommendation(const FString& CurrentState) const
 {
-    TArray<FString> Combo;
-
-    // Recommend combo based on current state
-    if (CurrentState == TEXT("neutral"))
-    {
-        Combo.Add(TEXT("light_attack"));
-        Combo.Add(TEXT("light_attack"));
-        Combo.Add(TEXT("heavy_attack"));
-    }
-    else if (CurrentState == TEXT("advantage"))
-    {
-        Combo.Add(TEXT("heavy_attack"));
-        Combo.Add(TEXT("special_attack"));
-    }
-    else if (CurrentState == TEXT("disadvantage"))
-    {
-        Combo.Add(TEXT("dodge"));
-        Combo.Add(TEXT("counter"));
-    }
-
-    return Combo;
+    const TArray<FString>* Combo = ComboRecommendations.Find(CurrentState);
+    return Combo ? *Combo : TArray<FString>();
 }
 
 FString UUnrealGamingMasteryIntegration::PredictEnemyAttack(AActor* Enemy) const
@@ -659,7 +753,8 @@ FString UUnrealGamingMasteryIntegration::PredictEnemyAttack(AActor* Enemy) const
         return MostLikely;
     }
 
-    return TEXT("attack");
+    // No opponent model: no prediction (never a fabricated one).
+    return TEXT("");
 }
 
 // ========================================
@@ -720,7 +815,8 @@ FString UUnrealGamingMasteryIntegration::GetAIDecisionRecommendation(UBlackboard
         return EchobeatsIntegration->GetIntegratedDecision();
     }
 
-    return TEXT("observe");
+    // No decision model: no recommendation (never a hard-coded default action).
+    return TEXT("");
 }
 
 void UUnrealGamingMasteryIntegration::UpdateBlackboardWithMasteryData(UBlackboardComponent* Blackboard)
@@ -756,10 +852,24 @@ void UUnrealGamingMasteryIntegration::ModelOpponentBehavior(AActor* Opponent, co
     GamingMasterySystem->UpdateOpponentModel(OpponentID, ObservedAction, LastGameStateFeatures);
 }
 
+void UUnrealGamingMasteryIntegration::RequestCounterStrategyForOpponent(AActor* Opponent)
+{
+    if (!Opponent || !GamingMasterySystem)
+    {
+        UE_LOG(LogTemp, Error, TEXT("UnrealGamingMasteryIntegration: no counter-strategy request: %s"),
+            Opponent ? TEXT("no GamingMasterySystem") : TEXT("no opponent"));
+        return;
+    }
+
+    // Model-chosen; the answer arrives on GamingMasterySystem->OnCounterStrategyChosen
+    GamingMasterySystem->RequestCounterStrategy(Opponent->GetName());
+}
+
 FString UUnrealGamingMasteryIntegration::GetCounterStrategyForOpponent(AActor* Opponent) const
 {
     if (!Opponent || !GamingMasterySystem) return TEXT("");
 
+    // The model's last counter-strategy for this opponent, or empty
     FString OpponentID = Opponent->GetName();
     return GamingMasterySystem->GetCounterStrategy(OpponentID);
 }
@@ -778,34 +888,179 @@ void UUnrealGamingMasteryIntegration::AnalyzeAnimationState(UAnimInstance* AnimI
 
 bool UUnrealGamingMasteryIntegration::GetCancelWindow(UAnimInstance* AnimInstance, FString& OutCancelType, float& OutWindowStart, float& OutWindowEnd)
 {
+    OutCancelType.Reset();
+    OutWindowStart = 0.0f;
+    OutWindowEnd = 0.0f;
     if (!AnimInstance) return false;
 
-    // Check for cancel windows in current animation
-    // (In full implementation, read from animation notifies)
+    // Cancel windows are authored as notify states on the active montage whose name contains
+    // "Cancel" (e.g. "Cancel_Dodge"). Returns the current or next such window, normalized to the
+    // montage's play length. No such notify = no known cancel window.
+    UAnimMontage* Montage = AnimInstance->GetCurrentActiveMontage();
+    if (!Montage) return false;
 
-    OutCancelType = TEXT("dodge");
-    OutWindowStart = 0.3f;
-    OutWindowEnd = 0.7f;
+    const float Length = Montage->GetPlayLength();
+    if (Length <= KINDA_SMALL_NUMBER) return false;
+    const float Position = AnimInstance->Montage_GetPosition(Montage);
 
+    const FAnimNotifyEvent* Best = nullptr;
+    for (const FAnimNotifyEvent& Notify : Montage->Notifies)
+    {
+        const FString Name = Notify.NotifyName.ToString();
+        if (!Name.Contains(TEXT("Cancel")) || Notify.GetEndTriggerTime() < Position)
+        {
+            continue;
+        }
+        if (!Best || Notify.GetTriggerTime() < Best->GetTriggerTime())
+        {
+            Best = &Notify;
+        }
+    }
+    if (!Best) return false;
+
+    FString Type = Best->NotifyName.ToString();
+    Type.ReplaceInline(TEXT("Cancel"), TEXT(""));
+    Type.TrimStartAndEndInline();
+    while (Type.StartsWith(TEXT("_"))) Type.RightChopInline(1);
+    OutCancelType = Type.IsEmpty() ? FString(TEXT("any")) : Type;
+    OutWindowStart = FMath::Clamp(Best->GetTriggerTime() / Length, 0.0f, 1.0f);
+    OutWindowEnd = FMath::Clamp(Best->GetEndTriggerTime() / Length, 0.0f, 1.0f);
     return true;
 }
 
 float UUnrealGamingMasteryIntegration::PredictAnimationCompletion(UAnimInstance* AnimInstance) const
 {
-    if (!AnimInstance) return 0.0f;
+    // Progress of the active montage in [0, 1]; -1 = unknown (no anim instance or no montage playing).
+    if (!AnimInstance) return -1.0f;
 
-    // Get current montage position
-    // (In full implementation, get actual montage progress)
+    UAnimMontage* Montage = AnimInstance->GetCurrentActiveMontage();
+    if (!Montage) return -1.0f;
 
-    return 0.5f; // Placeholder
+    const float Length = Montage->GetPlayLength();
+    if (Length <= KINDA_SMALL_NUMBER) return -1.0f;
+
+    return FMath::Clamp(AnimInstance->Montage_GetPosition(Montage) / Length, 0.0f, 1.0f);
+}
+
+void UUnrealGamingMasteryIntegration::RequestOptimalAnimationTransition(UAnimInstance* AnimInstance, const FString& TargetAction)
+{
+    auto Fail = [this, &TargetAction](const FString& Error)
+    {
+        LastAnimationTransitionError = Error;
+        UE_LOG(LogTemp, Error, TEXT("UnrealGamingMasteryIntegration: no model animation transition to '%s': %s"), *TargetAction, *Error);
+        OnAnimationTransitionFailed.Broadcast(TargetAction, Error);
+    };
+
+    if (!AnimInstance)
+    {
+        Fail(TEXT("no anim instance"));
+        return;
+    }
+    if (TargetAction.IsEmpty())
+    {
+        Fail(TEXT("no target action"));
+        return;
+    }
+    TArray<FString> Offered;
+    for (const FString& Transition : AnimationTransitionVocabulary)
+    {
+        if (!Transition.IsEmpty()) { Offered.AddUnique(Transition); }
+    }
+    if (Offered.Num() == 0)
+    {
+        Fail(TEXT("AnimationTransitionVocabulary is empty (the game must list its authored transitions)"));
+        return;
+    }
+
+    FString CurrentAnimation = TEXT("none (no montage playing)");
+    FString Progress = TEXT("unknown");
+    if (UAnimMontage* Montage = AnimInstance->GetCurrentActiveMontage())
+    {
+        CurrentAnimation = Montage->GetName();
+        const float Completion = PredictAnimationCompletion(AnimInstance);
+        if (Completion >= 0.0f)
+        {
+            Progress = FString::Printf(TEXT("%.0f%%"), Completion * 100.0f);
+        }
+    }
+    FString CancelType;
+    float WindowStart = 0.0f, WindowEnd = 0.0f;
+    const FString CancelWindow = GetCancelWindow(AnimInstance, CancelType, WindowStart, WindowEnd)
+        ? FString::Printf(TEXT("%s cancel from %.0f%% to %.0f%%"), *CancelType, WindowStart * 100.0f, WindowEnd * 100.0f)
+        : FString(TEXT("none authored"));
+
+    TMap<FString, FString> Slots;
+    Slots.Add(TEXT("current_animation"), CurrentAnimation);
+    Slots.Add(TEXT("progress"), Progress);
+    Slots.Add(TEXT("cancel_window"), CancelWindow);
+    Slots.Add(TEXT("target"), TargetAction);
+    Slots.Add(TEXT("transitions"), FString::Join(Offered, TEXT(", ")));
+
+    TArray<FEchoModelMessage> Messages;
+    Messages.Add(FEchoModelMessage(TEXT("user"), UEchoModelClient::FillPrompt(AnimationTransitionPromptTemplate, Slots)));
+
+    const int32 RequestSerial = ++AnimationTransitionRequestSerial;
+    TWeakObjectPtr<UUnrealGamingMasteryIntegration> WeakThis(this);
+    UEchoModelClient::Get()->Chat(Messages, FOnEchoModelReply::CreateLambda(
+        [WeakThis, RequestSerial, TargetAction, Offered](bool bSuccess, const FString& TextOrError)
+        {
+            if (UUnrealGamingMasteryIntegration* Self = WeakThis.Get())
+            {
+                Self->HandleAnimationTransitionReply(RequestSerial, TargetAction, Offered, bSuccess, TextOrError);
+            }
+        }), 0.5f);
+}
+
+void UUnrealGamingMasteryIntegration::HandleAnimationTransitionReply(int32 RequestSerial, const FString& TargetAction,
+                                                                     TArray<FString> OfferedTransitions, bool bSuccess,
+                                                                     const FString& TextOrError)
+{
+    if (RequestSerial != AnimationTransitionRequestSerial)
+    {
+        return; // superseded by a newer request
+    }
+
+    auto Fail = [this, &TargetAction](const FString& Error)
+    {
+        LastAnimationTransitionError = Error;
+        UE_LOG(LogTemp, Error, TEXT("UnrealGamingMasteryIntegration: no model animation transition to '%s': %s"), *TargetAction, *Error);
+        OnAnimationTransitionFailed.Broadcast(TargetAction, Error);
+    };
+
+    if (!bSuccess)
+    {
+        Fail(TextOrError);
+        return;
+    }
+
+    TSharedPtr<FJsonObject> Json;
+    FString Transition;
+    if (!UEchoModelClient::ParseJsonObject(TextOrError, Json) || !Json->TryGetStringField(TEXT("transition"), Transition))
+    {
+        Fail(FString::Printf(TEXT("model reply is not the requested JSON: %s"), *TextOrError.Left(200)));
+        return;
+    }
+    Transition.TrimStartAndEndInline();
+    const FString* Known = OfferedTransitions.FindByPredicate(
+        [&Transition](const FString& Candidate) { return Candidate.Equals(Transition, ESearchCase::IgnoreCase); });
+    if (!Known)
+    {
+        Fail(FString::Printf(TEXT("model chose a transition outside the vocabulary: %s"), *Transition));
+        return;
+    }
+
+    LastAnimationTransitionError.Reset();
+    AnimationTransitions.Add(TargetAction, *Known);
+    OnAnimationTransitionChosen.Broadcast(TargetAction, *Known);
 }
 
 FString UUnrealGamingMasteryIntegration::GetOptimalAnimationTransition(UAnimInstance* AnimInstance, const FString& TargetAction) const
 {
     if (!AnimInstance) return TEXT("");
 
-    // Recommend optimal transition based on current state
-    return FString::Printf(TEXT("transition_to_%s"), *TargetAction);
+    // The model's last transition for this target action, or empty
+    const FString* Transition = AnimationTransitions.Find(TargetAction);
+    return Transition ? *Transition : FString();
 }
 
 // ========================================
@@ -1080,30 +1335,38 @@ void UUnrealGamingMasteryIntegration::ExitTrainingMode()
     UE_LOG(LogTemp, Log, TEXT("Exited training mode"));
 }
 
-FString UUnrealGamingMasteryIntegration::GetTrainingGuidance() const
+void UUnrealGamingMasteryIntegration::RequestTrainingGuidance()
 {
-    if (!bTrainingModeActive) return TEXT("");
-
-    // Get guidance based on current skill and performance
-    if (GamingMasterySystem)
+    const FString Topic = TEXT("training_guidance");
+    if (!bTrainingModeActive)
     {
-        FGamingSkillComponent Skill = GamingMasterySystem->GetSkill(CurrentTrainingSkill);
-
-        if (Skill.ProficiencyLevel < 0.3f)
-        {
-            return FString::Printf(TEXT("Focus on basic %s execution. Take your time."), *CurrentTrainingSkill);
-        }
-        else if (Skill.ProficiencyLevel < 0.6f)
-        {
-            return FString::Printf(TEXT("Good progress! Work on %s timing and consistency."), *CurrentTrainingSkill);
-        }
-        else
-        {
-            return FString::Printf(TEXT("Advanced training: Apply %s in varied situations."), *CurrentTrainingSkill);
-        }
+        OnCoachingFailed.Broadcast(Topic, TEXT("training mode is not active"));
+        return;
+    }
+    if (!GamingMasterySystem)
+    {
+        OnCoachingFailed.Broadcast(Topic, TEXT("GamingMasterySystem not available; no skill data"));
+        return;
     }
 
-    return TEXT("Practice the current skill");
+    const FGamingSkillComponent Skill = GamingMasterySystem->GetSkill(CurrentTrainingSkill);
+    const FString Metrics = FString::Printf(
+        TEXT("skill in training: %s (%s, category %s)\nproficiency: %.2f\nacquisition phase: %s\npractice hours: %.1f\n")
+        TEXT("deliberate practice sessions: %d\nrecent success rate: %.2f\ntraining difficulty: %.2f\n")
+        TEXT("combat accuracy: %.2f\nmovement efficiency: %.2f\n"),
+        *CurrentTrainingSkill, *Skill.SkillName, *Skill.Category, Skill.ProficiencyLevel,
+        *UEnum::GetValueAsString(Skill.AcquisitionPhase), Skill.PracticeHours, Skill.DeliberatePracticeSessions,
+        Skill.RecentSuccessRate, TrainingDifficulty, CombatAnalysis.Accuracy, MovementAnalysis.Efficiency);
+
+    // Proficiency router picks the stage; the model writes the guidance.
+    TMap<FString, FString> Slots;
+    Slots.Add(TEXT("skill"), CurrentTrainingSkill);
+    Slots.Add(TEXT("focus"), Skill.ProficiencyLevel < 0.3f
+        ? FString(TEXT("beginner - careful, unhurried basic execution"))
+        : Skill.ProficiencyLevel < 0.6f
+            ? FString(TEXT("progressing - timing and consistency"))
+            : FString(TEXT("advanced - applying the skill in varied situations")));
+    EchoCoaching::RequestFromTemplate(this, Topic, Slots, Metrics, &OnCoachingReady, &OnCoachingFailed);
 }
 
 void UUnrealGamingMasteryIntegration::SetTrainingDifficulty(float Difficulty)

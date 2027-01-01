@@ -22,8 +22,6 @@ void UAvatarCognitionBridge::BeginPlay()
     Super::BeginPlay();
 
     FindComponentReferences();
-    SetupDefaultMappings();
-    InitializeDefaultEchobeatsProfiles();
     BindCognitiveEvents();
 
     UE_LOG(LogTemp, Log, TEXT("AvatarCognitionBridge initialized"));
@@ -82,16 +80,14 @@ void UAvatarCognitionBridge::BindCognitiveEvents()
 {
     if (EchobeatsInterface)
     {
-        EchobeatsInterface->OnCognitiveStepChanged.AddDynamic(this, &UAvatarCognitionBridge::OnEchobeatStepChanged);
-        EchobeatsInterface->OnCognitiveCycleComplete.AddDynamic(this, &UAvatarCognitionBridge::OnCognitiveCycleComplete);
+        EchobeatsInterface->OnCognitiveStepChanged.AddUniqueDynamic(this, &UAvatarCognitionBridge::OnEchobeatStepChanged);
+        EchobeatsInterface->OnCognitiveCycleComplete.AddUniqueDynamic(this, &UAvatarCognitionBridge::OnCognitiveCycleComplete);
     }
 }
 
 void UAvatarCognitionBridge::InitializeBridge()
 {
     FindComponentReferences();
-    SetupDefaultMappings();
-    InitializeDefaultEchobeatsProfiles();
     BindCognitiveEvents();
 }
 
@@ -225,9 +221,6 @@ void UAvatarCognitionBridge::UpdateFromReservoirState()
 
     // Prediction confidence affects breathing
     TargetEmbodiment.BreathingRate = 0.8f + CogState.PredictionConfidence * 0.4f;
-
-    // Integration coherence affects overall expression intensity
-    TargetEmbodiment.ExpressionIntensity = 0.5f + CogState.IntegrationCoherence * 0.5f;
 }
 
 void UAvatarCognitionBridge::MapSalienceToExpression(const TMap<FString, float>& SalienceMap)
@@ -350,7 +343,7 @@ void UAvatarCognitionBridge::OnInsightTriggered(float Intensity)
 
     TargetEmbodiment.EmissiveIntensity = 1.5f + Intensity * 0.5f;
 
-    UE_LOG(LogTemp, Log, TEXT("Insight triggered with intensity %.2f"), Intensity);
+    UE_LOG(LogTemp, Log, TEXT("Insight signalled with intensity %.2f"), Intensity);
 }
 
 // ========================================
@@ -398,6 +391,12 @@ void UAvatarCognitionBridge::ApplyEmbodimentToExpression()
 
     // Only the tech glow is pushed; the expression itself belongs to the expression system
     ExpressionSystem->SetEmissiveIntensity(CurrentEmbodiment.EmissiveIntensity);
+
+    // Expression is owned by the model's reactions; mirror it for Blueprint queries
+    CurrentEmbodiment.Expression = ExpressionSystem->GetCurrentExpressionState();
+    CurrentEmbodiment.ExpressionIntensity = ExpressionSystem->GetReactionIntensity();
+    TargetEmbodiment.Expression = CurrentEmbodiment.Expression;
+    TargetEmbodiment.ExpressionIntensity = CurrentEmbodiment.ExpressionIntensity;
 }
 
 void UAvatarCognitionBridge::SmoothEmbodimentTransition(float DeltaTime)
@@ -405,7 +404,6 @@ void UAvatarCognitionBridge::SmoothEmbodimentTransition(float DeltaTime)
     float Alpha = 1.0f - FMath::Pow(GlobalSmoothing, DeltaTime * 10.0f);
 
     // Smooth numeric values
-    CurrentEmbodiment.ExpressionIntensity = FMath::Lerp(CurrentEmbodiment.ExpressionIntensity, TargetEmbodiment.ExpressionIntensity, Alpha);
     CurrentEmbodiment.EmissiveIntensity = FMath::Lerp(CurrentEmbodiment.EmissiveIntensity, TargetEmbodiment.EmissiveIntensity, Alpha);
     CurrentEmbodiment.BreathingRate = FMath::Lerp(CurrentEmbodiment.BreathingRate, TargetEmbodiment.BreathingRate, Alpha);
     CurrentEmbodiment.BlinkRate = FMath::Lerp(CurrentEmbodiment.BlinkRate, TargetEmbodiment.BlinkRate, Alpha);

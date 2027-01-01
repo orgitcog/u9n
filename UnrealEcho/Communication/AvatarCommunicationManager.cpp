@@ -76,24 +76,26 @@ void UAvatarCommunicationManager::TickComponent(float DeltaTime, ELevelTick Tick
 
 // ===== Connection Management =====
 
-void UAvatarCommunicationManager::ConnectDeltaChat(const FString& AccountEmail, const FString& Password)
+bool UAvatarCommunicationManager::ConnectDeltaChat(const FString& AccountEmail, const FString& Password)
 {
     DeltaChatAccountEmail = AccountEmail;
-    // In real implementation, would initialize DeltaChat core library
-    bDeltaChatConnected = true;
-
-    UE_LOG(LogCommunication, Log, TEXT("Connected to DeltaChat with account: %s"), *AccountEmail);
+    bDeltaChatConnected = false;
+    LastTransportError = FString::Printf(
+        TEXT("DeltaChat transport not implemented: cannot connect account %s"), *AccountEmail);
+    UE_LOG(LogCommunication, Error, TEXT("%s"), *LastTransportError);
+    return false;
 }
 
-void UAvatarCommunicationManager::ConnectDovecot(const FString& ImapHost, int32 ImapPort,
+bool UAvatarCommunicationManager::ConnectDovecot(const FString& ImapHost, int32 ImapPort,
                                                    const FString& Username, const FString& Password)
 {
     DovecotImapHost = ImapHost;
     DovecotImapPort = ImapPort;
-    // In real implementation, would establish IMAP connection
-    bDovecotConnected = true;
-
-    UE_LOG(LogCommunication, Log, TEXT("Connected to Dovecot IMAP at %s:%d"), *ImapHost, ImapPort);
+    bDovecotConnected = false;
+    LastTransportError = FString::Printf(
+        TEXT("IMAP/SMTP transport not implemented: cannot connect to %s:%d"), *ImapHost, ImapPort);
+    UE_LOG(LogCommunication, Error, TEXT("%s"), *LastTransportError);
+    return false;
 }
 
 void UAvatarCommunicationManager::DisconnectAll()
@@ -103,64 +105,71 @@ void UAvatarCommunicationManager::DisconnectAll()
     PendingDeltaChatMessages.Empty();
     PendingEmails.Empty();
 
-    UE_LOG(LogCommunication, Log, TEXT("Disconnected from all communication services"));
+    UE_LOG(LogCommunication, Log, TEXT("Communication manager: connections closed, queues cleared"));
 }
 
 // ===== Message Reception =====
 
+void UAvatarCommunicationManager::AppendHistory(const FString& ParticipantId, const FString& Line)
+{
+    if (FConversationContext* Context = ActiveConversations.Find(ParticipantId))
+    {
+        Context->MessageHistory.Add(Line);
+        Context->LastActivityAt = FDateTime::Now();
+    }
+}
+
 void UAvatarCommunicationManager::OnDeltaChatMessageReceived(const FDeltaChatMessage& Message)
 {
-    if (PendingDeltaChatMessages.Num() < MaxPendingMessages)
+    if (PendingDeltaChatMessages.Num() >= MaxPendingMessages)
     {
-        PendingDeltaChatMessages.Add(Message);
+        UE_LOG(LogCommunication, Warning, TEXT("DeltaChat queue full (%d); message %s dropped"),
+            MaxPendingMessages, *Message.MessageId);
+        return;
+    }
 
-        // Get or create conversation context
-        FConversationContext Context = GetOrCreateConversation(Message.SenderId, EMessageSource::DeltaChat);
-        Context.MessageHistory.Add(Message.Content);
-        Context.LastActivityAt = FDateTime::Now();
-        Context.MessageCount++;
-        Context.SentimentScore = AnalyzeSentiment(Message.Content);
-        ActiveConversations.Add(Message.SenderId, Context);
+    PendingDeltaChatMessages.Add(Message);
 
-        // Update emotional state based on incoming message
-        UpdateEmotionalStateFromInteraction(Message.Content, true);
+    FConversationContext Context = GetOrCreateConversation(Message.SenderId, EMessageSource::DeltaChat);
+    Context.ParticipantName = Message.SenderName;
+    Context.MessageHistory.Add(FString::Printf(TEXT("%s: %s"), *Message.SenderName, *Message.Content));
+    Context.LastActivityAt = FDateTime::Now();
+    Context.MessageCount++;
+    ActiveConversations.Add(Message.SenderId, Context);
 
-        // Broadcast event
-        OnDeltaChatMessage.Broadcast(Message);
+    OnDeltaChatMessage.Broadcast(Message);
 
-        if (bVerboseLogging)
-        {
-            UE_LOG(LogCommunication, Verbose, TEXT("Received DeltaChat message from %s: %s"),
-                *Message.SenderName, *Message.Content);
-        }
+    if (bVerboseLogging)
+    {
+        UE_LOG(LogCommunication, Verbose, TEXT("Received DeltaChat message from %s: %s"),
+            *Message.SenderName, *Message.Content);
     }
 }
 
 void UAvatarCommunicationManager::OnEmailReceived(const FDovecotEmail& Email)
 {
-    if (PendingEmails.Num() < MaxPendingMessages)
+    if (PendingEmails.Num() >= MaxPendingMessages)
     {
-        PendingEmails.Add(Email);
+        UE_LOG(LogCommunication, Warning, TEXT("Email queue full (%d); email %s dropped"),
+            MaxPendingMessages, *Email.EmailId);
+        return;
+    }
 
-        // Get or create conversation context
-        FConversationContext Context = GetOrCreateConversation(Email.From, EMessageSource::Dovecot);
-        Context.MessageHistory.Add(Email.BodyText);
-        Context.LastActivityAt = FDateTime::Now();
-        Context.MessageCount++;
-        Context.Topic = Email.Subject;
-        Context.SentimentScore = AnalyzeSentiment(Email.BodyText);
-        ActiveConversations.Add(Email.From, Context);
+    PendingEmails.Add(Email);
 
-        // Update emotional state
-        UpdateEmotionalStateFromInteraction(Email.BodyText, true);
+    FConversationContext Context = GetOrCreateConversation(Email.From, EMessageSource::Dovecot);
+    Context.ParticipantName = Email.From;
+    Context.MessageHistory.Add(FString::Printf(TEXT("%s (subject: %s): %s"), *Email.From, *Email.Subject, *Email.BodyText));
+    Context.LastActivityAt = FDateTime::Now();
+    Context.MessageCount++;
+    Context.Topic = Email.Subject;
+    ActiveConversations.Add(Email.From, Context);
 
-        // Broadcast event
-        OnEmail.Broadcast(Email);
+    OnEmail.Broadcast(Email);
 
-        if (bVerboseLogging)
-        {
-            UE_LOG(LogCommunication, Verbose, TEXT("Received email from %s: %s"), *Email.From, *Email.Subject);
-        }
+    if (bVerboseLogging)
+    {
+        UE_LOG(LogCommunication, Verbose, TEXT("Received email from %s: %s"), *Email.From, *Email.Subject);
     }
 }
 
@@ -172,7 +181,8 @@ void UAvatarCommunicationManager::ProcessPendingMessages()
 
 void UAvatarCommunicationManager::ProcessDeltaChatQueue()
 {
-    if (PendingDeltaChatMessages.Num() == 0 || !bAutoRespond)
+    // One model request at a time per queue; completion arrives asynchronously.
+    if (!bAutoRespond || bDeltaChatRequestInFlight || PendingDeltaChatMessages.Num() == 0)
     {
         return;
     }
@@ -206,7 +216,7 @@ void UAvatarCommunicationManager::ProcessDeltaChatQueue()
 
 void UAvatarCommunicationManager::ProcessEmailQueue()
 {
-    if (PendingEmails.Num() == 0 || !bAutoRespond)
+    if (!bAutoRespond || bEmailRequestInFlight || PendingEmails.Num() == 0)
     {
         return;
     }
@@ -236,7 +246,7 @@ void UAvatarCommunicationManager::ProcessEmailQueue()
         });
 }
 
-// ===== Response Generation =====
+// ===== Response Generation (model-backed) =====
 
 void UAvatarCommunicationManager::RequestResponse(const FString& Input, const FConversationContext& Context, FOnCommunicationResponseReady OnDone)
 {
@@ -285,7 +295,7 @@ FGeneratedResponse UAvatarCommunicationManager::GenerateResponse(const FString& 
     return Pending;
 }
 
-FGeneratedResponse UAvatarCommunicationManager::GenerateDeltaChatResponse(const FDeltaChatMessage& Message)
+void UAvatarCommunicationManager::RequestModelReply(const FAvatarPendingReplyInfo& Info, const FString& IncomingText)
 {
     // Compatibility wrapper; the written reply arrives via OnResponseGenerated(Message.MessageId).
     FConversationContext Context = GetOrCreateConversation(Message.SenderId, EMessageSource::DeltaChat);
@@ -294,7 +304,7 @@ FGeneratedResponse UAvatarCommunicationManager::GenerateDeltaChatResponse(const 
     return Pending;
 }
 
-FGeneratedResponse UAvatarCommunicationManager::GenerateEmailResponse(const FDovecotEmail& Email)
+void UAvatarCommunicationManager::HandleModelReply(bool bSuccess, const FString& TextOrError, FAvatarPendingReplyInfo Info)
 {
     // Compatibility wrapper; the written reply arrives via OnResponseGenerated(Email.EmailId).
     FConversationContext Context = GetOrCreateConversation(Email.From, EMessageSource::Dovecot);
@@ -433,7 +443,7 @@ void UAvatarCommunicationManager::RequestEmailResponseInternal(const FDovecotEma
         });
 }
 
-void UAvatarCommunicationManager::SendDeltaChatResponse(const FString& ChatId, const FGeneratedResponse& Response)
+bool UAvatarCommunicationManager::SendDeltaChatResponse(const FString& ChatId, const FCommunicationReply& Reply)
 {
     if (Response.bIsPending || Response.Content.IsEmpty())
     {
@@ -448,7 +458,7 @@ void UAvatarCommunicationManager::SendDeltaChatResponse(const FString& ChatId, c
     UpdateEmotionalStateFromInteraction(Response.Content, false);
 }
 
-void UAvatarCommunicationManager::SendEmailResponse(const FString& EmailId, const FGeneratedResponse& Response)
+bool UAvatarCommunicationManager::SendEmailResponse(const FString& EmailId, const FCommunicationReply& Reply)
 {
     if (Response.bIsPending || Response.Content.IsEmpty())
     {
@@ -530,54 +540,11 @@ void UAvatarCommunicationManager::EndConversation(const FString& ConversationId)
     FConversationContext Context = GetConversation(ConversationId);
     if (Context.MessageCount > 3)
     {
-        ExtractInsightsFromConversation(Context);
+        RequestConversationInsight(Context);
     }
 }
 
-// ===== Personality-Driven Response Style =====
-
-FString UAvatarCommunicationManager::DetermineResponseTone(const FConversationContext& Context)
-{
-    if (!PersonalitySystem)
-    {
-        return TEXT("neutral");
-    }
-
-    FSuperHotGirlTrait SHGTrait = PersonalitySystem->GetSuperHotGirlTrait();
-    FHyperChaoticTrait HCTrait = PersonalitySystem->GetHyperChaoticTrait();
-
-    // High playfulness + high confidence = flirty
-    if (SHGTrait.Playfulness > 0.7f && SHGTrait.Confidence > 0.7f)
-    {
-        return TEXT("flirty");
-    }
-
-    // High confidence + low playfulness = assertive
-    if (SHGTrait.Confidence > 0.8f && SHGTrait.Playfulness < 0.4f)
-    {
-        return TEXT("assertive");
-    }
-
-    // High unpredictability = chaotic/quirky
-    if (HCTrait.UnpredictabilityFactor > 0.6f)
-    {
-        return TEXT("quirky");
-    }
-
-    // High charm = warm
-    if (SHGTrait.Charm > 0.7f)
-    {
-        return TEXT("warm");
-    }
-
-    // Negative sentiment context = empathetic
-    if (Context.SentimentScore < 0.3f)
-    {
-        return TEXT("empathetic");
-    }
-
-    return TEXT("friendly");
-}
+// ===== Personality-Driven Pacing =====
 
 float UAvatarCommunicationManager::CalculateResponseDelay(const FConversationContext& Context)
 {
@@ -603,9 +570,17 @@ float UAvatarCommunicationManager::CalculateResponseDelay(const FConversationCon
     return FMath::Clamp(Delay, MinResponseDelay, MaxResponseDelay);
 }
 
-bool UAvatarCommunicationManager::ShouldAddEmoji(const FConversationContext& Context)
+// ===== Communication Log =====
+// Exchanges are system records, kept apart from the character's diary (which holds only what
+// the model writes as the character).
+
+void UAvatarCommunicationManager::AddCommunicationLogRecord(FCommunicationLogRecord&& Record)
 {
-    if (!PersonalitySystem)
+    UE_LOG(LogTemp, Log, TEXT("AvatarCommunicationManager: %s exchange with %s, reply %s"),
+        *Record.Channel, *Record.Sender, Record.bDelivered ? TEXT("delivered") : TEXT("NOT delivered (no transport)"));
+    CommunicationLog.Add(MoveTemp(Record));
+    const int32 Excess = CommunicationLog.Num() - FMath::Max(1, MaxCommunicationLogRecords);
+    if (Excess > 0)
     {
         return false;
     }
@@ -682,7 +657,7 @@ void UAvatarCommunicationManager::LogToNarrativeSystem(const FDeltaChatMessage& 
     }
 }
 
-void UAvatarCommunicationManager::LogEmailToNarrativeSystem(const FDovecotEmail& Email, const FGeneratedResponse& Response)
+void UAvatarCommunicationManager::RecordChatExchange(const FDeltaChatMessage& Message, const FCommunicationReply& Reply)
 {
     if (Response.bIsPending || Response.Content.IsEmpty())
     {
@@ -706,8 +681,73 @@ void UAvatarCommunicationManager::LogEmailToNarrativeSystem(const FDovecotEmail&
     }
 }
 
-void UAvatarCommunicationManager::ExtractInsightsFromConversation(const FConversationContext& Context)
+void UAvatarCommunicationManager::RecordEmailExchange(const FDovecotEmail& Email, const FCommunicationReply& Reply)
 {
+    FCommunicationLogRecord Record;
+    Record.Channel = TEXT("email");
+    Record.Sender = Email.From;
+    Record.Subject = Email.Subject;
+    Record.IncomingContent = Email.BodyText;
+    Record.ReplyContent = Reply.Content;
+    Record.bDelivered = Reply.bDelivered;
+    Record.Timestamp = FDateTime::Now();
+    AddCommunicationLogRecord(MoveTemp(Record));
+}
+
+void UAvatarCommunicationManager::RequestConversationInsight(const FConversationContext& Context)
+{
+    if (!AtomSpaceClient || Context.MessageHistory.Num() == 0)
+    {
+        return;
+    }
+
+    FString Transcript;
+    const int32 First = FMath::Max(0, Context.MessageHistory.Num() - MaxHistoryLinesForModel * 2);
+    for (int32 i = First; i < Context.MessageHistory.Num(); ++i)
+    {
+        Transcript += Context.MessageHistory[i] + TEXT("\n");
+    }
+
+    // Sentiment band (the model's own readings) selects the insight prompt template.
+    const TCHAR* Band = Context.SentimentScore > 0.7f ? TEXT("positive")
+        : Context.SentimentScore < 0.3f ? TEXT("challenging") : TEXT("neutral");
+    const FString* Template = InsightPromptTemplates.Find(Band);
+    if (!Template)
+    {
+        UE_LOG(LogCommunication, Error, TEXT("No insight prompt template '%s'; no insight requested"), Band);
+        return;
+    }
+    TMap<FString, FString> Slots;
+    Slots.Add(TEXT("participant"), Context.ParticipantName.IsEmpty() ? Context.ParticipantId : Context.ParticipantName);
+    Slots.Add(TEXT("sentiment"), FString::Printf(TEXT("%.2f on 0..1"), Context.SentimentScore));
+    Slots.Add(TEXT("message_count"), FString::FromInt(Context.MessageCount));
+    Slots.Add(TEXT("transcript"), Transcript);
+
+    TArray<FEchoModelMessage> Messages;
+    Messages.Emplace(TEXT("system"), FString::Printf(
+        TEXT("You are %s, an embodied AI avatar. %s\n")
+        TEXT("Answer ONLY with a JSON object: {\"insight\": string, \"confidence\": number between 0 and 1}."),
+        *CharacterName, *PersonaDescription));
+    Messages.Emplace(TEXT("user"), UEchoModelClient::FillPrompt(*Template, Slots));
+
+    UEchoModelClient::Get()->Chat(Messages,
+        FOnEchoModelReply::CreateUObject(this, &UAvatarCommunicationManager::HandleInsightReply,
+            Context.ConversationId, Context.ParticipantName, Context.MessageCount));
+}
+
+void UAvatarCommunicationManager::HandleInsightReply(bool bSuccess, const FString& TextOrError,
+                                                      FString ConversationId, FString ParticipantName, int32 MessageCount)
+{
+    TSharedPtr<FJsonObject> Json;
+    FString InsightText;
+    if (!bSuccess || !UEchoModelClient::ParseJsonObject(TextOrError, Json)
+        || !Json->TryGetStringField(TEXT("insight"), InsightText) || InsightText.TrimStartAndEnd().IsEmpty())
+    {
+        UE_LOG(LogCommunication, Error, TEXT("No insight stored for conversation %s: %s"), *ConversationId,
+            bSuccess ? TEXT("model reply had no \"insight\" field") : *TextOrError);
+        return;
+    }
+
     if (!AtomSpaceClient)
     {
         return;
@@ -787,47 +827,7 @@ void UAvatarCommunicationManager::ExtractInsightsFromConversation(const FConvers
         });
 }
 
-// ===== Sentiment Analysis =====
-
-float UAvatarCommunicationManager::AnalyzeSentiment(const FString& Text)
-{
-    // Simple keyword-based sentiment analysis
-    float Sentiment = 0.5f;
-
-    // Positive keywords
-    TArray<FString> PositiveWords = {
-        TEXT("love"), TEXT("great"), TEXT("amazing"), TEXT("wonderful"), TEXT("excellent"),
-        TEXT("happy"), TEXT("joy"), TEXT("thanks"), TEXT("thank"), TEXT("awesome"),
-        TEXT("beautiful"), TEXT("perfect"), TEXT("fantastic"), TEXT("good"), TEXT("nice")
-    };
-
-    // Negative keywords
-    TArray<FString> NegativeWords = {
-        TEXT("hate"), TEXT("bad"), TEXT("terrible"), TEXT("awful"), TEXT("horrible"),
-        TEXT("sad"), TEXT("angry"), TEXT("upset"), TEXT("disappointed"), TEXT("annoyed"),
-        TEXT("frustrated"), TEXT("problem"), TEXT("issue"), TEXT("wrong"), TEXT("sorry")
-    };
-
-    FString LowerText = Text.ToLower();
-
-    for (const FString& Word : PositiveWords)
-    {
-        if (LowerText.Contains(Word))
-        {
-            Sentiment += 0.1f;
-        }
-    }
-
-    for (const FString& Word : NegativeWords)
-    {
-        if (LowerText.Contains(Word))
-        {
-            Sentiment -= 0.1f;
-        }
-    }
-
-    return FMath::Clamp(Sentiment, 0.0f, 1.0f);
-}
+// ===== Text Utilities =====
 
 TArray<FString> UAvatarCommunicationManager::ExtractKeywords(const FString& Text)
 {
@@ -856,49 +856,6 @@ TArray<FString> UAvatarCommunicationManager::ExtractKeywords(const FString& Text
     }
 
     return Keywords;
-}
-
-FString UAvatarCommunicationManager::DetectIntent(const FString& Text)
-{
-    FString LowerText = Text.ToLower();
-
-    // Question detection
-    if (LowerText.Contains(TEXT("?")) || LowerText.Contains(TEXT("how")) ||
-        LowerText.Contains(TEXT("what")) || LowerText.Contains(TEXT("why")) ||
-        LowerText.Contains(TEXT("when")) || LowerText.Contains(TEXT("where")))
-    {
-        return TEXT("question");
-    }
-
-    // Request detection
-    if (LowerText.Contains(TEXT("please")) || LowerText.Contains(TEXT("could you")) ||
-        LowerText.Contains(TEXT("can you")) || LowerText.Contains(TEXT("help")))
-    {
-        return TEXT("request");
-    }
-
-    // Greeting detection
-    if (LowerText.Contains(TEXT("hello")) || LowerText.Contains(TEXT("hi")) ||
-        LowerText.Contains(TEXT("hey")) || LowerText.Contains(TEXT("good morning")))
-    {
-        return TEXT("greeting");
-    }
-
-    // Farewell detection
-    if (LowerText.Contains(TEXT("bye")) || LowerText.Contains(TEXT("goodbye")) ||
-        LowerText.Contains(TEXT("see you")) || LowerText.Contains(TEXT("take care")))
-    {
-        return TEXT("farewell");
-    }
-
-    // Compliment detection
-    if (LowerText.Contains(TEXT("love")) || LowerText.Contains(TEXT("amazing")) ||
-        LowerText.Contains(TEXT("beautiful")) || LowerText.Contains(TEXT("wonderful")))
-    {
-        return TEXT("compliment");
-    }
-
-    return TEXT("statement");
 }
 
 // ===== 9P Integration =====
@@ -999,10 +956,10 @@ bool UAvatarCommunicationManager::Handle9PWrite(const FString& Path, const FStri
 {
     if (Path.Contains(TEXT("send")))
     {
-        // Parse JSON and send message
-        // In full implementation, would parse and route to appropriate service
-        UE_LOG(LogCommunication, Log, TEXT("9P send request: %s"), *Data.Left(100));
-        return true;
+        // No outbound transport exists; report the write as failed instead of pretending to send.
+        LastTransportError = TEXT("9P send: no DeltaChat/SMTP transport implemented; message NOT sent");
+        UE_LOG(LogCommunication, Error, TEXT("%s (payload: %s)"), *LastTransportError, *Data.Left(100));
+        return false;
     }
 
     return false;
@@ -1205,25 +1162,14 @@ void UAvatarCommunicationManager::UpdateEmotionalStateFromInteraction(const FStr
         return;
     }
 
-    float Sentiment = AnalyzeSentiment(MessageContent);
-
-    if (bIsIncoming)
+    // The sentiment value is the model's reading of the incoming message.
+    if (IncomingSentiment > 0.6f)
     {
-        // Receiving positive messages boosts oxytocin and dopamine
-        if (Sentiment > 0.6f)
-        {
-            NeurochemicalSystem->TriggerSocialBonding(0.3f);
-            NeurochemicalSystem->TriggerRewardResponse(0.2f);
-        }
-        // Negative messages increase cortisol
-        else if (Sentiment < 0.4f)
-        {
-            NeurochemicalSystem->TriggerStressResponse(0.2f);
-        }
+        NeurochemicalSystem->TriggerSocialBonding(0.3f);
+        NeurochemicalSystem->TriggerRewardResponse(0.2f);
     }
-    else
+    else if (IncomingSentiment < 0.4f)
     {
-        // Sending responses gives small dopamine boost
-        NeurochemicalSystem->TriggerRewardResponse(0.1f);
+        NeurochemicalSystem->TriggerStressResponse(0.2f);
     }
 }

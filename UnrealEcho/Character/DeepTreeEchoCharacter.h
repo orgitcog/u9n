@@ -11,7 +11,7 @@
 
 class UPersonalityTraitSystem;
 class UNeurochemicalSimulationComponent;
-class UAvatar3DComponent;
+class UAvatar3DComponentEnhanced;
 class UDeepTreeEchoMovementComponent;
 class UDeepTreeEchoInteractionComponent;
 class UDeepTreeEchoCosmeticsComponent;
@@ -176,7 +176,7 @@ public:
 	UNeurochemicalSimulationComponent* GetNeurochemicalSystem() const { return NeurochemicalSystem; }
 
 	UFUNCTION(BlueprintCallable, Category = "Deep Tree Echo")
-	UAvatar3DComponent* GetAvatarComponent() const { return AvatarComponent; }
+	UAvatar3DComponentEnhanced* GetAvatarComponent() const { return AvatarComponent; }
 
 	UFUNCTION(BlueprintCallable, Category = "Deep Tree Echo")
 	UAudioManagerComponent* GetAudioManager() const { return AudioManager; }
@@ -280,7 +280,7 @@ protected:
 	TObjectPtr<UNeurochemicalSimulationComponent> NeurochemicalSystem;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Deep Tree Echo|Components", Meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UAvatar3DComponent> AvatarComponent;
+	TObjectPtr<UAvatar3DComponentEnhanced> AvatarComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Deep Tree Echo|Components", Meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UDeepTreeEchoInteractionComponent> InteractionComponent;
@@ -309,7 +309,6 @@ protected:
 	// Internal update functions
 	void UpdateReplicatedState();
 	void UpdateComponentSynchronization();
-	void UpdateEmotionalEffects();
 	void UpdateCognitiveVisualization();
 
 	/** Runs the gesture the model chose for BehaviorName and broadcasts OnBehaviorChosen. */

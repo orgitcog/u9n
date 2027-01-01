@@ -60,6 +60,8 @@ public class DeepTreeEcho : ModuleRules
 			{
 				"Slate",
 				"SlateCore",
+				// EchoModelClient: characters speak only through a model endpoint
+				"HTTP",
 			}
 		);
 

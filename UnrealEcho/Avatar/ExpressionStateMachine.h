@@ -13,7 +13,7 @@
  * - Priority-based interruption
  * - Transition curves and timing
  * - Composite expressions (blending multiple states)
- * - Integration with echobeats cognitive cycle
+ * - Applies only explicitly requested states (no built-in greeting/thinking/insight sequences)
  */
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnExpressionChanged, EExpressionState, OldState, EExpressionState, NewState);
@@ -240,9 +240,6 @@ public:
     FOnTransitionComplete OnTransitionComplete;
 
 protected:
-    /** Initialize predefined sequences */
-    void InitializeSequences();
-
     /** Process transition queue */
     void ProcessQueue();
 
