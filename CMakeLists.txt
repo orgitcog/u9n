@@ -216,6 +216,15 @@ if(BUILD_TESTING)
             list(APPEND DEEP_TREE_ECHO_UNIT_TEST_TARGETS ${UNIT_TEST_NAME})
         endforeach()
 
+        # MembraneModuleTests uses the endocrine bus and task subsystem without
+        # including their implementations, so compile those into its executable.
+        if(TARGET MembraneModuleTests)
+            target_sources(MembraneModuleTests PRIVATE
+                ${CMAKE_SOURCE_DIR}/DeepTreeEcho/Avatar/EndocrineBus.cpp
+                ${CMAKE_SOURCE_DIR}/DeepTreeEcho/Executive/Cog0TaskSubsystem.cpp
+            )
+        endif()
+
         add_custom_target(DeepTreeEchoUnitTests
             DEPENDS ${DEEP_TREE_ECHO_UNIT_TEST_TARGETS}
         )
